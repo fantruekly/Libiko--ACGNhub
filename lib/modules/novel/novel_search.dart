@@ -31,7 +31,7 @@ class NovelSearchPage extends ConsumerStatefulWidget {
 
 class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
   static const _padding = EdgeInsets.fromLTRB(16, 8, 16, 24);
-  static const _titleExtent = 84.0;
+  double get _titleExtent => widget.tag == null ? 84 : 52;
   final _ctrl = TextEditingController();
   String _keyword = '';
   int _anchor = 0;
@@ -202,6 +202,7 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
 
   Widget _grid(List<NovelSearchResult> results, Map<String, String> names,
       SliverGridDelegateWithFixedCrossAxisCount grid, (String, int) position) {
+    final showSourceAndAuthor = widget.tag == null;
     return GridView.builder(
       key: ValueKey(position),
       gridDelegate: grid,
@@ -212,13 +213,15 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
         return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('来源：${names[r.sourceKey] ?? r.sourceKey}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontSize: 11,
-                      color: Theme.of(context).colorScheme.primary)),
-              const SizedBox(height: 4),
+              if (showSourceAndAuthor) ...[
+                Text('来源：${names[r.sourceKey] ?? r.sourceKey}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: 11,
+                        color: Theme.of(context).colorScheme.primary)),
+                const SizedBox(height: 4),
+              ],
               Expanded(
                   child: NovelCard(
                 novel: r.novel,
@@ -233,7 +236,8 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
                   )),
                 ),
               )),
-              if (r.novel.author?.trim().isNotEmpty ?? false)
+              if (showSourceAndAuthor &&
+                  (r.novel.author?.trim().isNotEmpty ?? false))
                 Text('作者：${r.novel.author}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

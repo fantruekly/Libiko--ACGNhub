@@ -158,8 +158,15 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final target = _FakeSource(
-        [for (var i = 0; i < 95; i++) Novel(id: '$i', title: '作品 $i')]);
+    final target = _FakeSource([
+      for (var i = 0; i < 95; i++)
+        Novel(
+          id: '$i',
+          title: '作品 $i',
+          author: '小说作者',
+          extra: const {'version': '典藏版'},
+        ),
+    ]);
     final other = _FakeSource(const [], id: 'other');
     await tester.pumpWidget(ProviderScope(
         overrides: [
@@ -169,6 +176,10 @@ void main() {
         child: const MaterialApp(
             home: NovelSearchPage.byTag(sourceKey: 'fake', tag: '奇幻'))));
     await tester.pumpAndSettle();
+    expect(find.text('来源：fake'), findsNothing);
+    expect(find.text('作者：小说作者'), findsNothing);
+    expect(find.text('奇幻 · fake'), findsOneWidget);
+    expect(find.text('版本：典藏版'), findsWidgets);
     GridView grid() => tester.widget<GridView>(find.byType(GridView));
     expect(grid().childrenDelegate.estimatedChildCount, 45);
     expect(target.tagRequests.take(3), [('奇幻', 1), ('奇幻', 2), ('奇幻', 3)]);
