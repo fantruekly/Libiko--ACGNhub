@@ -339,7 +339,9 @@ class _ComicSearchSession {
         final target = await resolution;
         if (target.category) {
           final data = await manager.category(source, page,
-              category: target.keyword, param: target.categoryParam);
+              category: target.keyword,
+              param: target.categoryParam,
+              options: target.options.isEmpty ? null : target.options);
           if (data.maxPage == null &&
               data.next == null &&
               data.comics.isNotEmpty) {

@@ -82,7 +82,41 @@ class Comic {
       };
 }
 
-typedef ComicTag = ({String label, String? namespace});
+typedef ComicTag = ({String label, String? namespace, String? value});
+
+extension ComicTagSearch on ComicTag {
+  bool get canSearch => !const {
+        '更新',
+        '更新时间',
+        '更新時間',
+        '状态',
+        '狀態',
+        '年代',
+        'status',
+        'view',
+      }.contains(namespace?.toLowerCase());
+}
+
+List<ComicTag> _detailTags(dynamic raw) {
+  final tags = <ComicTag>[];
+  void add(dynamic items, String? namespace) {
+    for (final item in items is List ? items : [items]) {
+      final label = (item is Map ? item['label'] : item)?.toString().trim();
+      if (label == null || label.isEmpty) continue;
+      final value = item is Map ? item['value']?.toString().trim() : null;
+      tags.add((label: label, namespace: namespace, value: value));
+    }
+  }
+
+  if (raw is Map) {
+    for (final group in raw.entries) {
+      add(group.value, group.key.toString());
+    }
+  } else {
+    add(raw, null);
+  }
+  return tags;
+}
 
 class ComicDetails {
   final String id;
@@ -107,22 +141,20 @@ class ComicDetails {
     this.recommendIds = const [],
   });
 
-  factory ComicDetails.fromJs(Map<dynamic, dynamic> json) => ComicDetails(
-        id: json['id']?.toString() ?? '',
-        title: json['title']?.toString() ?? '',
-        subtitle: (json['subtitle'] ?? json['subTitle'])?.toString(),
-        cover: json['cover']?.toString(),
-        tags: _stringList(json['tags']),
-        namespacedTags: [
-          if (json['tags'] case final Map groups)
-            for (final group in groups.entries)
-              for (final label in _stringList(group.value))
-                (label: label, namespace: group.key.toString()),
-        ],
-        description: json['description']?.toString(),
-        chapters: _chapters(json['chapters']),
-        recommendIds: _stringList(json['recommend']),
-      );
+  factory ComicDetails.fromJs(Map<dynamic, dynamic> json) {
+    final tags = _detailTags(json['tags']);
+    return ComicDetails(
+      id: json['id']?.toString() ?? '',
+      title: json['title']?.toString() ?? '',
+      subtitle: (json['subtitle'] ?? json['subTitle'])?.toString(),
+      cover: json['cover']?.toString(),
+      tags: tags.map((tag) => tag.label).toList(),
+      namespacedTags: tags,
+      description: json['description']?.toString(),
+      chapters: _chapters(json['chapters']),
+      recommendIds: _stringList(json['recommend']),
+    );
+  }
 }
 
 class ComicEp {

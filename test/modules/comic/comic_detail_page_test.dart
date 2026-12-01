@@ -74,14 +74,16 @@ void main() {
 
   testWidgets('a tag opens search with its namespace and owning source',
       (tester) async {
-    const detailsTag = (label: '奇幻', namespace: '类型');
+    const detailsTag = (label: '奇幻', namespace: '类型', value: 'fantasy');
     await tester.pumpWidget(ProviderScope(
       overrides: [
         comicSourcesProvider.overrideWith((ref) async => [_source]),
         comicLoginProvider('x').overrideWith((ref) async => false),
         comicDetailProvider(('x', '1')).overrideWith((ref) async =>
-            const ComicDetails(
-                id: '1', title: '漫画', namespacedTags: [detailsTag])),
+            const ComicDetails(id: '1', title: '漫画', namespacedTags: [
+              detailsTag,
+              (label: '连载中', namespace: '状态', value: null),
+            ])),
         comicSearchPageProvider.overrideWith(
           (ref, window) async => (
             results: const <ComicSearchResult>[],
@@ -95,6 +97,9 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('连载中'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ComicSearchPage), findsNothing);
     await tester.tap(find.text('奇幻'));
     await tester.pumpAndSettle();
     final search = tester.widget<ComicSearchPage>(find.byType(ComicSearchPage));

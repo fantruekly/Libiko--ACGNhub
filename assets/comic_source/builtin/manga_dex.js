@@ -8,7 +8,7 @@ class MangaDex extends ComicSource {
     // unique id of the source
     key = "manga_dex"
 
-    version = "1.2.0"
+    version = "1.2.1"
 
     minAppVersion = "1.6.0"
 
@@ -16,6 +16,13 @@ class MangaDex extends ComicSource {
     url = ""
 
     comicsPerPage = 20
+
+    fetchApi(url) {
+        return fetch(url, {headers: {
+            "user-agent": "Libiko-MangaDex/" + this.version,
+            "Accept": "application/json"
+        }})
+    }
 
     api = {
         parseComic: (data) => {
@@ -43,8 +50,11 @@ class MangaDex extends ComicSource {
                 mainTitle = titles['zh-hk'] || titles['zh-tw'] || titles['zh'] || titles['ja'] || firstTitle
             }
             let tags = []
+            let tagEntries = []
             for (let tag of data['attributes']['tags']) {
-                tags.push(tag['attributes']['name']['en'])
+                const label = tag.attributes.name.en
+                tags.push(label)
+                tagEntries.push({label, value: tag.id})
             }
             let cover = data['relationships'].find((e) => e['type'] === 'cover_art')?.['attributes']['fileName']
             if (cover) {
@@ -61,12 +71,14 @@ class MangaDex extends ComicSource {
             let artists = []
             for (let rel of data['relationships']) {
                 if (rel['type'] === 'author') {
-                    let name = rel['attributes']['name'];
+                    let name = rel['attributes']?.['name'];
+                    if (!name) continue;
                     let id = rel['id']
                     authors.push(name)
                     this.authors[name] = id
                 } else if (rel['type'] === 'artist') {
-                    let name = rel['attributes']['name'];
+                    let name = rel['attributes']?.['name'];
+                    if (!name) continue;
                     let id = rel['id']
                     artists.push(name)
                     this.artists[name] = id
@@ -80,6 +92,7 @@ class MangaDex extends ComicSource {
                 titles: titles,
                 cover: cover,
                 tags: tags,
+                tagEntries: tagEntries,
                 description: description,
                 createTime: createTime,
                 updateTime: updateTime,
@@ -102,7 +115,7 @@ class MangaDex extends ComicSource {
             if (page && page > 1) {
                 popularUrl += `&offset=${(page - 1) * this.comicsPerPage}`
             }
-            let res = await fetch(popularUrl)
+            let res = await this.fetchApi(popularUrl)
             let data = await res.json()
             let total = data['total']
             let maxPage = Math.ceil(total / this.comicsPerPage)
@@ -126,7 +139,7 @@ class MangaDex extends ComicSource {
             if (page && page > 1) {
                 recentUrl += `&offset=${(page - 1) * this.comicsPerPage}`
             }
-            let res = await fetch(recentUrl)
+            let res = await this.fetchApi(recentUrl)
             let data = await res.json()
             let total = data['total']
             let maxPage = Math.ceil(total / this.comicsPerPage)
@@ -152,7 +165,7 @@ class MangaDex extends ComicSource {
             if (page && page > 1) {
                 updatedUrl += `&offset=${(page - 1) * this.comicsPerPage}`
             }
-            let res = await fetch(updatedUrl)
+            let res = await this.fetchApi(updatedUrl)
             let data = await res.json()
             let total = data['total']
             let maxPage = Math.ceil(total / this.comicsPerPage)
@@ -327,7 +340,7 @@ class MangaDex extends ComicSource {
             }
 
             let url = `https://api.mangadex.org/manga?${params.join("&")}`
-            let res = await fetch(url)
+            let res = await this.fetchApi(url)
             if (!res.ok) {
                 throw new Error("Network response was not ok")
             }
@@ -385,21 +398,21 @@ class MangaDex extends ComicSource {
          */
         load: async (keyword, options, page) => {
             let order = ""
-            if (options[0] !== "any") {
+            if (options[0] && options[0] !== "any") {
                 order = {
                     "popular": `order[followedCount]=desc&`,
                     "recent": `order[createdAt]=desc&`,
                     "updated": `order[latestUploadedChapter]=desc&`,
                     "rating": `order[rating]=desc&`,
                     "follows": `order[followedCount]=desc&`
-                }[options[0]]
+                }[options[0]] || ""
             }
             let contentRating = ""
-            if (options[1] !== "any") {
+            if (options[1] && options[1] !== "any") {
                 contentRating = `contentRating[]=${options[1]}&`
             }
             let status = ""
-            if (options[2] !== "any") {
+            if (options[2] && options[2] !== "any") {
                 status = `status[]=${options[2]}&`
             }
             let url = `https://api.mangadex.org/manga?` +
@@ -454,9 +467,9 @@ class MangaDex extends ComicSource {
                 }
                 keyword = reformated.join(" ")
                 if (keyword !== "")
-                    url += `&title=${keyword}`
+                    url += `&title=${encodeURIComponent(keyword)}`
             }
-            let res = await fetch(url)
+            let res = await this.fetchApi(url)
             if (!res.ok) {
                 throw new Error("Network response was not ok")
             }
@@ -517,7 +530,7 @@ class MangaDex extends ComicSource {
     /// single comic related
     comic = {
         getComic: async (id) => {
-            let res = await fetch(`https://api.mangadex.org/manga/${id}?includes[]=cover_art&includes[]=artist&includes[]=author`)
+            let res = await this.fetchApi(`https://api.mangadex.org/manga/${id}?includes[]=cover_art&includes[]=artist&includes[]=author`)
             if (!res.ok) {
                 throw new Error("Network response was not ok")
             }
@@ -533,7 +546,7 @@ class MangaDex extends ComicSource {
             let latest = null
             while (true) {
                 let url = `https://api.mangadex.org/manga/${id}/feed?limit=500&offset=${offset}&order[chapter]=asc&order[updatedAt]=asc`
-                let res = await fetch(url)
+                let res = await this.fetchApi(url)
                 if (!res.ok) {
                     throw new Error("Network response was not ok")
                 }
@@ -591,7 +604,7 @@ class MangaDex extends ComicSource {
             return labels[normalized] || normalized.toUpperCase()
         },
         getStats: async (id) => {
-            let res = await fetch(`https://api.mangadex.org/statistics/manga/${id}`)
+            let res = await this.fetchApi(`https://api.mangadex.org/statistics/manga/${id}`)
             if (!res.ok) {
                 throw new Error("Network response was not ok")
             }
@@ -629,7 +642,7 @@ class MangaDex extends ComicSource {
                 subtitle: comic.subtitle,
                 cover: comic.cover,
                 tags: {
-                    "Tags": comic.tags,
+                    "Tags": comic.tagEntries,
                     "Status": comic.status,
                     "Authors": comic.authors,
                     "Artists": comic.artists,
@@ -666,7 +679,7 @@ class MangaDex extends ComicSource {
             if (!epId) {
                 throw new Error("No chapter id provided")
             }
-            let res = await fetch(`https://api.mangadex.org/at-home/server/${epId}`)
+            let res = await this.fetchApi(`https://api.mangadex.org/at-home/server/${epId}`)
             if (!res.ok) {
                 throw new Error("Network response was not ok")
             }
@@ -896,7 +909,10 @@ class MangaDex extends ComicSource {
          * @param tag {string}
          * @returns {PageJumpTarget}
          */
-        onClickTag: (namespace, tag) => {
+        onClickTag: (namespace, tag, value) => {
+            if (namespace === "Tags" && value) {
+                return {action: "category", keyword: tag, param: value};
+            }
             tag = tag.replaceAll(' ', '_')
             let keyword = tag
             if (namespace === "Tags") {

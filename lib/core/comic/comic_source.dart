@@ -645,7 +645,7 @@ class ComicSourceManager {
         const namespace = ${jsonEncode(tag.namespace ?? '')};
         const label = ${jsonEncode(tag.label)};
         if (typeof s.comic?.onClickTag === 'function') {
-          return s.comic.onClickTag(namespace, label);
+          return s.comic.onClickTag(namespace, label, ${jsonEncode(tag.value)});
         }
         if (typeof s.categoryComics?.load === 'function' &&
             ["标签", "標籤", "类型", "類型", "主题", "主題", "Tags"].includes(namespace)) {
@@ -722,7 +722,7 @@ class ComicSourceManager {
     await _ensureInitialized();
     if (!source.hasCategoryComics) return const ExplorePage(comics: []);
     final cat = category ?? source.categoryDefault;
-    final par = param ?? source.categoryParam;
+    final par = param ?? (category == null ? source.categoryParam : null);
     final opts = options ?? source.categoryOptionsFor(cat);
     final result = await _engine.evaluate('''
       (async () => {

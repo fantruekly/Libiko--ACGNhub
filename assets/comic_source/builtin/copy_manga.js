@@ -4,7 +4,7 @@ class CopyManga extends ComicSource {
 
     key = "copy_manga"
 
-    version = "1.4.2"
+    version = "1.4.3"
 
     minAppVersion = "1.6.0"
 
@@ -343,18 +343,21 @@ class CopyManga extends ComicSource {
 
     categoryComics = {
         load: async (category, param, options, page) => {
+            const limit = 30;
+            const offset = (page - 1) * limit;
             let category_url;
-            // 分类-排行
-            if (category === "排行" || param === "ranking") {
-                category_url = `${this.apiUrl}/api/v3/ranks?limit=30&offset=${(page - 1) * 30}&_update=true&type=1&audience_type=${options[0]}&date_type=${options[1]}`
+            if (param?.startsWith("author:")) {
+                const author = encodeURIComponent(param.slice("author:".length));
+                category_url = `${this.apiUrl}/api/v3/comics?limit=${limit}&offset=${offset}&ordering=-datetime_updated&author=${author}`;
+            } else if (category === "排行" || param === "ranking") {
+                category_url = `${this.apiUrl}/api/v3/ranks?limit=${limit}&offset=${offset}&_update=true&type=1&audience_type=${options[0]}&date_type=${options[1]}`;
             } else {
-                // 分类-主题
-                if (category !== undefined && category !== null) {
-                    // 若传入category，则转化为对应param
-                    param = CopyManga.category_param_dict[category] || "";
+                const theme = param || CopyManga.category_param_dict[category];
+                if (theme == null) {
+                    return { comics: [], maxPage: 1 };
                 }
-                options = options.map(e => e.replace("*", "-"))
-                category_url = `${this.apiUrl}/api/v3/comics?limit=30&offset=${(page - 1) * 30}&ordering=${options[1]}&theme=${param}&top=${options[0]}`
+                const ordering = (options[1] || "-datetime_updated").replace("*", "-");
+                category_url = `${this.apiUrl}/api/v3/comics?limit=${limit}&offset=${offset}&ordering=${encodeURIComponent(ordering)}&theme=${encodeURIComponent(theme)}&top=${encodeURIComponent(options[0] || "")}`;
             }
 
 
@@ -420,7 +423,7 @@ class CopyManga extends ComicSource {
 
             return {
                 comics: data["results"]["list"].map(parseComic),
-                maxPage: (data["results"]["total"] - (data["results"]["total"] % 21)) / 21 + 1
+                maxPage: Math.max(1, Math.ceil(data["results"]["total"] / limit))
             }
         },
         optionList: [
@@ -719,14 +722,17 @@ class CopyManga extends ComicSource {
 
             let title = comicData.name;
             let cover = comicData.cover;
-            let authors = comicData.author.map(e => e.name);
+            const toTag = ({name, path_word}) => ({label: name, value: path_word});
+            let authors = (comicData.author ?? []).map(toTag);
             // author_path_word_dict长度限制为最大100
             if (Object.keys(this.author_path_word_dict).length > 100) {
                 this.author_path_word_dict = {};
             }
             // 储存author对应的path_word
-            comicData.author.forEach(e => (this.author_path_word_dict[e.name] = e.path_word));
-            let tags = comicData.theme.map(e => e?.name).filter(name => name !== undefined && name !== null);
+            for (const author of authors) {
+                this.author_path_word_dict[author.label] = author.value;
+            }
+            let tags = (comicData.theme ?? []).filter(Boolean).map(toTag);
             let updateTime = comicData.datetime_updated ? comicData.datetime_updated : "";
             let description = comicData.brief;
             let chapters = await getChapters(id, data.groups);
@@ -942,17 +948,20 @@ class CopyManga extends ComicSource {
                 return "ok"
             }
         },
-        onClickTag: (namespace, tag) => {
+        onClickTag: (namespace, tag, value) => {
             if (namespace === "标签") {
                 return {
                     // 'search' or 'category'
                     action: 'category',
                     keyword: `${tag}`,
                     // {string?} only for category action
-                    param: null,
+                    param: value || CopyManga.category_param_dict[tag] || null,
                 }
             }
             if (namespace === "作者") {
+                if (value) {
+                    return {action: "category", keyword: tag, param: `author:${value}`};
+                }
                 return {
                     // 'search' or 'category'
                     action: 'search',
@@ -961,7 +970,7 @@ class CopyManga extends ComicSource {
                     param: null,
                 }
             }
-            throw "未支持此类Tag检索"
+            return null;
         }
     }
 

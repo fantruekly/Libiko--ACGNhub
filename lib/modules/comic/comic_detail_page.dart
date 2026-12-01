@@ -164,7 +164,7 @@ class _ComicDetailPageState extends ConsumerState<ComicDetailPage> {
     final tags = <String, ComicTag>{};
     if (details.namespacedTags.isEmpty) {
       for (final label in details.tags) {
-        tags[label] = (label: label, namespace: null);
+        tags[label] = (label: label, namespace: null, value: null);
       }
     } else {
       final counts = <String, int>{};
@@ -236,13 +236,15 @@ class _ComicDetailPageState extends ConsumerState<ComicDetailPage> {
                           fontSize: 12, fontWeight: FontWeight.w600),
                       chipBuilder: (label) => TagChip(
                         label: label,
-                        onTap: () => Navigator.push(
-                          context,
-                          smoothRoute(ComicSearchPage.byTag(
-                            sourceKey: widget.sourceKey,
-                            tag: tags[label]!,
-                          )),
-                        ),
+                        onTap: !tags[label]!.canSearch
+                            ? null
+                            : () => Navigator.push(
+                                  context,
+                                  smoothRoute(ComicSearchPage.byTag(
+                                    sourceKey: widget.sourceKey,
+                                    tag: tags[label]!,
+                                  )),
+                                ),
                       ),
                     ),
                   const SizedBox(height: 10),

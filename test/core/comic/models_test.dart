@@ -65,14 +65,20 @@ void main() {
     final details = ComicDetails.fromJs({
       'id': '1',
       'tags': {
-        'character': ['Example'],
+        'character': [
+          {'label': 'Example', 'value': 'example-id'}
+        ],
         'parody': ['Example'],
+        '状态': ['连载中'],
       },
     });
     expect(details.namespacedTags, [
-      (label: 'Example', namespace: 'character'),
-      (label: 'Example', namespace: 'parody'),
+      (label: 'Example', namespace: 'character', value: 'example-id'),
+      (label: 'Example', namespace: 'parody', value: null),
+      (label: '连载中', namespace: '状态', value: null),
     ]);
+    expect(details.tags, ['Example', 'Example', '连载中']);
+    expect(details.namespacedTags.last.canSearch, isFalse);
   });
 
   test('ComicEp.fromJs maps the image list', () {

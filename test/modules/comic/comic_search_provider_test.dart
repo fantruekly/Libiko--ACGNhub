@@ -14,6 +14,7 @@ class _FakeManager extends ComicSourceManager {
   final requests = <(String, String, int, String?)>[];
   final resolvedTags = <(String, ComicTag)>[];
   final categories = <(String, String?, String?, int)>[];
+  List<String>? categoryOptions;
   bool failNext = false;
   bool useCategory = false;
 
@@ -30,7 +31,7 @@ class _FakeManager extends ComicSourceManager {
       keyword: '${tag.namespace}:${tag.label}',
       category: useCategory,
       categoryParam: useCategory ? 'genre' : null,
-      options: const <String>[],
+      options: useCategory ? const ['jp', 'all'] : const <String>[],
     );
   }
 
@@ -38,6 +39,7 @@ class _FakeManager extends ComicSourceManager {
   Future<ExplorePage> category(ComicSource source, int page,
       {String? category, String? param, List<String>? options}) async {
     categories.add((source.key, category, param, page));
+    categoryOptions = options;
     return const ExplorePage(
         comics: [Comic(id: '1', title: '分类漫画')], maxPage: 1);
   }
@@ -60,7 +62,7 @@ class _FakeManager extends ComicSourceManager {
 }
 
 void main() {
-  const tag = (label: 'gothic lolita', namespace: 'female');
+  const tag = (label: 'full color', namespace: 'other', value: null);
   const query = (keyword: '', sourceKey: 'eh', tag: tag);
 
   late ProviderContainer container;
@@ -89,8 +91,8 @@ void main() {
     expect(page2.hasNext, isFalse);
     expect(manager.resolvedTags, [('eh', tag)]);
     expect(manager.requests, [
-      ('eh', 'female:gothic lolita', 1, null),
-      ('eh', 'female:gothic lolita', 2, 'cursor2'),
+      ('eh', 'other:full color', 1, null),
+      ('eh', 'other:full color', 2, 'cursor2'),
     ]);
   });
 
@@ -99,7 +101,8 @@ void main() {
     final data = await container.read(
         comicSearchPageProvider((query: query, start: 0, size: 2)).future);
     expect(data.results.single.comic.title, '分类漫画');
-    expect(manager.categories, [('eh', 'female:gothic lolita', 'genre', 1)]);
+    expect(manager.categories, [('eh', 'other:full color', 'genre', 1)]);
+    expect(manager.categoryOptions, ['jp', 'all']);
     expect(manager.requests, isEmpty);
   });
 
