@@ -19,6 +19,7 @@ import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/pill_button.dart';
 import '../../core/widgets/rating_stars.dart';
 import '../../core/widgets/smooth_route.dart';
+import '../../core/widgets/tag_chip.dart';
 import '../../core/widgets/window_controls.dart';
 import '../../core/video/cancellation.dart';
 import '../../core/video/cross_source_recovery.dart';
@@ -211,9 +212,9 @@ class _AnimeDetailPageState extends ConsumerState<AnimeDetailPage> {
           SliverToBoxAdapter(child: compactInfo),
           _playSection(w, cs),
           _summarySection(w.summary, cs, compact: true),
-          if (w.tags.isNotEmpty) _tagsRow(w, cs),
+          if (w.tags.isNotEmpty) _tagsRow(w),
         ] else ...[
-          if (w.tags.isNotEmpty) _tagsRow(w, cs),
+          if (w.tags.isNotEmpty) _tagsRow(w),
           _summarySection(w.summary, cs),
           _playSection(w, cs),
         ],
@@ -591,29 +592,19 @@ class _AnimeDetailPageState extends ConsumerState<AnimeDetailPage> {
     );
   }
 
-  Widget _tagsRow(Work work, ColorScheme cs) {
+  Widget _tagsRow(Work work) {
     return SliverToBoxAdapter(
       child: Padding(
         padding: _detailInsets(context, top: 12, bottom: 12),
         child: Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          spacing: 6,
+          runSpacing: 6,
           children: [
             for (final tag in work.tags.map((tag) => tag.trim()).toSet())
               if (tag.isNotEmpty)
-                ActionChip(
-                  label: Text(tag,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          fontSize: 12.5,
-                          color: cs.onSurfaceVariant,
-                          fontWeight: FontWeight.w500)),
-                  backgroundColor: cs.surfaceContainerHighest,
-                  side: BorderSide(color: cs.outlineVariant, width: 0.5),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
-                  onPressed: () => Navigator.push(
+                TagChip(
+                  label: tag,
+                  onTap: () => Navigator.push(
                     context,
                     smoothRoute(AnimeSearchPage.byTag(
                         tag: tag, tagSourceId: work.sourceId)),

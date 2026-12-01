@@ -11,6 +11,7 @@ import '../../core/widgets/desktop_drag_area.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/smooth_route.dart';
+import '../../core/widgets/tag_chip.dart';
 import '../../core/widgets/window_controls.dart';
 import 'game_providers.dart';
 
@@ -226,12 +227,12 @@ class GameDetailPage extends ConsumerWidget {
                             color: cs.onSurface)),
                     const SizedBox(height: 8),
                     Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
+                      spacing: 6,
+                      runSpacing: 6,
                       children: [
                         if (game.category != null && game.category!.isNotEmpty)
-                          _tag(game.category!, cs),
-                        for (final t in game.tags) _tag(t, cs),
+                          TagChip(label: game.category!),
+                        for (final tag in game.tags) TagChip(label: tag),
                       ],
                     ),
                     const SizedBox(height: 10),
@@ -313,18 +314,6 @@ class GameDetailPage extends ConsumerWidget {
   Widget _sectionTitle(String text, ColorScheme cs) => Text(text,
       style: TextStyle(
           fontSize: 16, fontWeight: FontWeight.w600, color: cs.onSurface));
-
-  Widget _tag(String text, ColorScheme cs) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        decoration: BoxDecoration(
-            color: cs.secondaryContainer,
-            borderRadius: BorderRadius.circular(20)),
-        child: Text(text,
-            style: TextStyle(
-                fontSize: 11,
-                color: cs.onSecondaryContainer,
-                fontWeight: FontWeight.w500)),
-      );
 
   Widget _cover(String? url, ColorScheme cs) {
     if (url == null || url.isEmpty) {

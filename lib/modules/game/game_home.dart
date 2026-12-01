@@ -9,6 +9,7 @@ import '../../core/widgets/adaptive_grid.dart';
 import '../../core/widgets/chip_bar.dart';
 import '../../core/widgets/chip_nav.dart';
 import '../../core/widgets/empty_state.dart';
+import '../../core/widgets/hover_poster_card.dart';
 import '../../core/widgets/pager_bar.dart';
 import '../../core/widgets/ratio_cover.dart';
 import '../../core/widgets/shimmer_loader.dart';
@@ -37,46 +38,25 @@ class GameCard extends StatelessWidget {
     if (heroTag != null) {
       image = Hero(tag: heroTag!, child: image);
     }
-    return Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        hoverColor: cs.primary.withValues(alpha: 0.05),
-        focusColor: cs.primary.withValues(alpha: 0.12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-                child: Container(
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
-              ),
-              foregroundDecoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                    color: cs.outlineVariant.withValues(alpha: 0.45)),
-              ),
-              child: image,
-            )),
-            const SizedBox(height: 8),
-            SizedBox(
-              height: MediaQuery.textScalerOf(context).scale(13) / 13 * 38,
-              child: Text(
-                game.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                    height: 1.45,
-                    color: cs.onSurface),
-              ),
-            ),
-          ],
+    return HoverPosterCard(
+      onTap: onTap,
+      cover: image,
+      captions: [
+        const SizedBox(height: 8),
+        SizedBox(
+          height: MediaQuery.textScalerOf(context).scale(13) / 13 * 38,
+          child: Text(
+            game.title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                height: 1.45,
+                color: cs.onSurface),
+          ),
         ),
-      ),
+      ],
     );
   }
 

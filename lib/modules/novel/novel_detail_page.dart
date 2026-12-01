@@ -246,8 +246,7 @@ class _NovelDetailPageState extends ConsumerState<NovelDetailPage> {
                   const SizedBox(height: 14),
                   CollapsibleTagWrap(
                     tags: tags,
-                    labelStyle: const TextStyle(
-                        fontSize: 12, fontWeight: FontWeight.w600),
+                    labelStyle: TagChip.labelStyle,
                     chipBuilder: (tag) => TagChip(
                       label: tag,
                       onTap: tag == status || loading

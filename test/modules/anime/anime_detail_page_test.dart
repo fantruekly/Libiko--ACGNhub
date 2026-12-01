@@ -16,6 +16,7 @@ import 'package:libiko/core/video/video_source.dart';
 import 'package:libiko/core/video/video_sources.dart';
 import 'package:libiko/core/widgets/button_grid.dart';
 import 'package:libiko/core/widgets/rating_stars.dart';
+import 'package:libiko/core/widgets/tag_chip.dart';
 import 'package:libiko/core/widgets/work_card.dart';
 import 'package:libiko/modules/anime/anime_detail_page.dart';
 import 'package:libiko/modules/anime/anime_history.dart';
@@ -389,7 +390,7 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.widgetWithText(ActionChip, 'Science Fiction'));
+    await tester.tap(find.widgetWithText(TagChip, 'Science Fiction'));
     await tester.pumpAndSettle();
 
     expect(provider.tags, ['Science Fiction']);
@@ -399,7 +400,7 @@ void main() {
 
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(ActionChip, 'Science Fiction'), findsOneWidget);
+    expect(find.widgetWithText(TagChip, 'Science Fiction'), findsOneWidget);
   });
 
   testWidgets('shows summary and rating when present', (tester) async {

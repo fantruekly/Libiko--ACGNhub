@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import '../models/work.dart';
+import 'hover_poster_card.dart';
 import 'poster_title.dart';
 import 'ratio_cover.dart';
 
-class WorkCard extends StatefulWidget {
+class WorkCard extends StatelessWidget {
   final Work work;
   final VoidCallback? onTap;
   final String? subtitle;
@@ -11,20 +12,11 @@ class WorkCard extends StatefulWidget {
   const WorkCard({super.key, required this.work, this.onTap, this.subtitle});
 
   @override
-  State<WorkCard> createState() => _WorkCardState();
-}
-
-class _WorkCardState extends State<WorkCard> {
-  bool _hovered = false;
-  bool _focused = false;
-
-  @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final work = widget.work;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
 
-    Widget cover = RatioCover(
+    final cover = RatioCover(
       url: work.coverUrl,
       fadeInDuration:
           reduceMotion ? Duration.zero : const Duration(milliseconds: 200),
@@ -33,71 +25,25 @@ class _WorkCardState extends State<WorkCard> {
     );
 
     return Semantics(
-      button: widget.onTap != null,
-      label:
-          [work.title, if (widget.subtitle != null) widget.subtitle!].join('，'),
-      onTap: widget.onTap,
+      button: onTap != null,
+      label: [work.title, if (subtitle != null) subtitle!].join('，'),
+      onTap: onTap,
       excludeSemantics: true,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          onTap: widget.onTap,
-          onHover: (value) => setState(() => _hovered = value),
-          onFocusChange: (value) => setState(() => _focused = value),
-          borderRadius: BorderRadius.circular(14),
-          hoverColor: Colors.transparent,
-          focusColor: Colors.transparent,
-          child: AnimatedContainer(
-            duration: reduceMotion
-                ? Duration.zero
-                : const Duration(milliseconds: 180),
-            curve: Curves.easeOutCubic,
-            transform: Matrix4.translationValues(
-                0, _hovered && !reduceMotion ? -3 : 0, 0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                    child: AnimatedContainer(
-                  duration: reduceMotion
-                      ? Duration.zero
-                      : const Duration(milliseconds: 180),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                        color: _focused
-                            ? cs.primary
-                            : cs.outlineVariant.withValues(alpha: 0.45)),
-                    boxShadow: _hovered || _focused
-                        ? [
-                            BoxShadow(
-                              color: Colors.black.withValues(
-                                  alpha: cs.brightness == Brightness.dark
-                                      ? 0.2
-                                      : 0.08),
-                              blurRadius: 16,
-                              offset: const Offset(0, 6),
-                            )
-                          ]
-                        : const [],
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: Hero(tag: 'work_${work.id}', child: cover),
-                )),
-                PosterTitle(work.title),
-                if (widget.subtitle != null) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    widget.subtitle!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
-                  ),
-                ],
-              ],
+      child: HoverPosterCard(
+        onTap: onTap,
+        cover: Hero(tag: 'work_${work.id}', child: cover),
+        captions: [
+          PosterTitle(work.title),
+          if (subtitle != null) ...[
+            const SizedBox(height: 2),
+            Text(
+              subtitle!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
             ),
-          ),
-        ),
+          ],
+        ],
       ),
     );
   }

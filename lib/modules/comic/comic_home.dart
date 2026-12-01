@@ -10,6 +10,7 @@ import '../../core/services/cache_manager.dart';
 import '../../core/widgets/adaptive_grid.dart';
 import '../../core/widgets/content_panel.dart';
 import '../../core/widgets/empty_state.dart';
+import '../../core/widgets/hover_poster_card.dart';
 import '../../core/widgets/chip_bar.dart';
 import '../../core/widgets/chip_nav.dart';
 import '../../core/widgets/pager_bar.dart';
@@ -585,64 +586,41 @@ class ComicCard extends StatelessWidget {
       image = Hero(tag: heroTag!, child: image);
     }
 
-    return Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        hoverColor: cs.primary.withValues(alpha: 0.05),
-        focusColor: cs.primary.withValues(alpha: 0.12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-                child: Container(
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
-              ),
-              foregroundDecoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                    color: cs.outlineVariant.withValues(alpha: 0.45)),
-              ),
-              child: sourceLabel == null
-                  ? image
-                  : Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        image,
-                        Positioned(
-                          left: 6,
-                          right: 6,
-                          bottom: 6,
-                          child: Align(
-                            alignment: Alignment.bottomLeft,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: cs.surface.withValues(alpha: 0.92),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 6, vertical: 2),
-                                child: Text(
-                                  sourceLabel!,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.labelSmall,
-                                ),
-                              ),
-                            ),
-                          ),
+    return HoverPosterCard(
+      onTap: onTap,
+      captions: [PosterTitle(title)],
+      cover: sourceLabel == null
+          ? image
+          : Stack(
+              fit: StackFit.expand,
+              children: [
+                image,
+                Positioned(
+                  left: 6,
+                  right: 6,
+                  bottom: 6,
+                  child: Align(
+                    alignment: Alignment.bottomLeft,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: cs.surface.withValues(alpha: 0.92),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
+                        child: Text(
+                          sourceLabel!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.labelSmall,
                         ),
-                      ],
+                      ),
                     ),
-            )),
-            PosterTitle(title),
-          ],
-        ),
-      ),
+                  ),
+                ),
+              ],
+            ),
     );
   }
 

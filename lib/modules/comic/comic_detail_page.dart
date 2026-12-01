@@ -232,8 +232,7 @@ class _ComicDetailPageState extends ConsumerState<ComicDetailPage> {
                   if (tags.isNotEmpty)
                     CollapsibleTagWrap(
                       tags: tags.keys.toList(),
-                      labelStyle: const TextStyle(
-                          fontSize: 12, fontWeight: FontWeight.w600),
+                      labelStyle: TagChip.labelStyle,
                       chipBuilder: (label) => TagChip(
                         label: label,
                         onTap: !tags[label]!.canSearch

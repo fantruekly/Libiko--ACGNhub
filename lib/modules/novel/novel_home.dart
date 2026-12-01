@@ -13,6 +13,7 @@ import '../../core/widgets/content_panel.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/chip_bar.dart';
 import '../../core/widgets/chip_nav.dart';
+import '../../core/widgets/hover_poster_card.dart';
 import '../../core/widgets/pager_bar.dart';
 import '../../core/widgets/poster_title.dart';
 import '../../core/widgets/ratio_cover.dart';
@@ -42,33 +43,10 @@ class NovelCard extends StatelessWidget {
     if (heroTag != null) {
       image = Hero(tag: heroTag!, child: image);
     }
-    return Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        hoverColor: cs.primary.withValues(alpha: 0.05),
-        focusColor: cs.primary.withValues(alpha: 0.12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-                child: Container(
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
-              ),
-              foregroundDecoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                    color: cs.outlineVariant.withValues(alpha: 0.45)),
-              ),
-              child: image,
-            )),
-            PosterTitle(novel.title),
-          ],
-        ),
-      ),
+    return HoverPosterCard(
+      onTap: onTap,
+      cover: image,
+      captions: [PosterTitle(novel.title)],
     );
   }
 
