@@ -97,18 +97,24 @@ void main() {
     expect(find.text('第60話 規則（2）'), findsOneWidget);
   });
 
-  testWidgets('only a searchable tag opens its owning source', (tester) async {
+  testWidgets('tags sit below the cover and above reading actions',
+      (tester) async {
     const request = ('linovelib', '奇幻', true, 1);
     await tester.pumpWidget(ProviderScope(
       overrides: [
-        novelDetailProvider(('linovelib', '1'))
+        novelHistoryProvider.overrideWith(_HistNotifier.new),
+        novelDetailProvider(('linovelib', '5340'))
             .overrideWith((ref) async => const NovelDetail(
                   novel: Novel(
-                      id: '1',
+                      id: '5340',
                       title: '原作品',
                       tags: ['奇幻'],
                       extra: {'status': '完结'}),
-                  volumes: [],
+                  volumes: [
+                    NovelVolume(title: '正文', chapters: [
+                      NovelChapterRef(id: '334356', title: '第一章'),
+                    ]),
+                  ],
                 )),
         novelSearchPageProvider(request).overrideWith((ref) async =>
             const NovelList(
@@ -118,9 +124,14 @@ void main() {
       ],
       child: const MaterialApp(
           home: NovelDetailPage(
-              sourceKey: 'linovelib', novelId: '1', title: '原作品')),
+              sourceKey: 'linovelib', novelId: '5340', title: '原作品')),
     ));
     await tester.pumpAndSettle();
+    final tagBounds = tester.getRect(find.text('奇幻'));
+    expect(
+        tagBounds.top, greaterThan(tester.getRect(find.byType(Hero)).bottom));
+    expect(tagBounds.bottom, lessThan(tester.getRect(find.text('继续阅读')).top));
+    expect(tagBounds.bottom, lessThan(tester.getRect(find.text('第一章')).top));
     await tester.tap(find.text('完结'));
     await tester.pumpAndSettle();
     expect(find.byType(NovelSearchPage), findsNothing);

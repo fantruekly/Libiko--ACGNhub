@@ -101,15 +101,7 @@ class _ComicDetailSkeletonState extends State<ComicDetailSkeleton>
                         _bar(160, 20, o),
                         const SizedBox(height: 18),
                         _bar(96, 32, o),
-                        const SizedBox(height: 18),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            for (var i = 0; i < 6; i++) _bar(56, 20, o),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
+                        const SizedBox(height: 10),
                         _bar(double.infinity, 12, o),
                         const SizedBox(height: 8),
                         _bar(double.infinity, 12, o),
@@ -118,6 +110,14 @@ class _ComicDetailSkeletonState extends State<ComicDetailSkeleton>
                   ),
                 ],
               ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (var i = 0; i < 4; i++) _bar(60, 28, o),
+              ],
             ),
             const SizedBox(height: 16),
             GlassSurface(

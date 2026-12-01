@@ -133,10 +133,12 @@ class _NovelDetailPageState extends ConsumerState<NovelDetailPage> {
         ? novel.coverUrl
         : ((widget.cover?.isNotEmpty ?? false) ? widget.cover : null);
     final history = _historyEntry();
+    final tags = _tagsRow(novel);
     return ListView(
       padding: _detailInsets(context),
       children: [
         _infoCard(novel, cover),
+        if (tags != null) tags,
         if (history != null) ...[
           const SizedBox(height: 16),
           _continueReading(history, cover),
@@ -181,15 +183,39 @@ class _NovelDetailPageState extends ConsumerState<NovelDetailPage> {
     );
   }
 
-  Widget _infoCard(Novel novel, String? cover, {bool loading = false}) {
-    final cs = Theme.of(context).colorScheme;
-    final compact = MediaQuery.sizeOf(context).width < 560;
-    final summary = novel.summary ?? '';
+  Widget? _tagsRow(Novel novel) {
     final status = novel.extra['status']?.toString();
     final tags = {
       if (status != null && status.isNotEmpty) status,
       ...novel.tags,
     }.toList();
+    if (tags.isEmpty) return null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: CollapsibleTagWrap(
+        tags: tags,
+        labelStyle: TagChip.labelStyle,
+        chipHorizontalPadding: TagChip.padding.horizontal,
+        chipBuilder: (tag) => TagChip(
+          label: tag,
+          onTap: tag == status
+              ? null
+              : () => Navigator.push(
+                    context,
+                    smoothRoute(NovelSearchPage.byTag(
+                      tag: tag,
+                      sourceKey: widget.sourceKey,
+                    )),
+                  ),
+        ),
+      ),
+    );
+  }
+
+  Widget _infoCard(Novel novel, String? cover, {bool loading = false}) {
+    final cs = Theme.of(context).colorScheme;
+    final compact = MediaQuery.sizeOf(context).width < 560;
+    final summary = novel.summary ?? '';
     return GlassSurface(
       blur: 0,
       color: cs.surface,
@@ -242,25 +268,6 @@ class _NovelDetailPageState extends ConsumerState<NovelDetailPage> {
                 ],
                 const SizedBox(height: 14),
                 _favoriteButton(novel, cover),
-                if (tags.isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  CollapsibleTagWrap(
-                    tags: tags,
-                    labelStyle: TagChip.labelStyle,
-                    chipBuilder: (tag) => TagChip(
-                      label: tag,
-                      onTap: tag == status || loading
-                          ? null
-                          : () => Navigator.push(
-                                context,
-                                smoothRoute(NovelSearchPage.byTag(
-                                  tag: tag,
-                                  sourceKey: widget.sourceKey,
-                                )),
-                              ),
-                    ),
-                  ),
-                ],
                 if (!loading) ...[
                   const SizedBox(height: 10),
                   _summary(summary, cs),

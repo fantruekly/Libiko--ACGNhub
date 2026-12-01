@@ -8,14 +8,15 @@ class TagChip extends StatefulWidget {
   const TagChip({super.key, required this.label, this.onTap});
 
   static const labelStyle =
-      TextStyle(fontSize: 12, fontWeight: FontWeight.w600);
+      TextStyle(fontSize: 13, fontWeight: FontWeight.w600);
+  static const padding = EdgeInsets.symmetric(horizontal: 10, vertical: 5);
 
   @override
   State<TagChip> createState() => _TagChipState();
 }
 
 class _TagChipState extends State<TagChip> {
-  static const _radius = BorderRadius.all(Radius.circular(6));
+  static const _radius = BorderRadius.all(Radius.circular(8));
   bool _hovered = false;
   bool _focused = false;
 
@@ -23,8 +24,11 @@ class _TagChipState extends State<TagChip> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final highlighted = _hovered || _focused;
+    final opaque = MediaQuery.highContrastOf(context);
+    final tint =
+        Color.lerp(cs.primaryContainer, cs.primary, highlighted ? 0.18 : 0)!;
     final label = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: TagChip.padding,
       child: Text(widget.label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -36,8 +40,14 @@ class _TagChipState extends State<TagChip> {
       child: AnimatedContainer(
         decoration: BoxDecoration(
           borderRadius: _radius,
-          color: Color.lerp(
-              cs.primaryContainer, cs.primary, highlighted ? 0.18 : 0),
+          color:
+              tint.withValues(alpha: opaque ? 1 : (highlighted ? 0.94 : 0.78)),
+        ),
+        foregroundDecoration: BoxDecoration(
+          borderRadius: _radius,
+          border: Border.all(
+            color: cs.primary.withValues(alpha: highlighted ? 0.30 : 0.16),
+          ),
         ),
         duration: MediaQuery.disableAnimationsOf(context)
             ? Duration.zero

@@ -149,9 +149,11 @@ class _ComicDetailPageState extends ConsumerState<ComicDetailPage> {
 
   Widget _content(ComicDetails details) {
     final history = _historyEntry();
+    final tags = _tagsRow(details);
     return CustomScrollView(
       slivers: [
         SliverToBoxAdapter(child: _infoCard(details)),
+        if (tags != null) SliverToBoxAdapter(child: tags),
         if (history != null)
           SliverToBoxAdapter(child: _continueReading(history)),
         SliverToBoxAdapter(child: _chapterSection(details)),
@@ -160,7 +162,7 @@ class _ComicDetailPageState extends ConsumerState<ComicDetailPage> {
     );
   }
 
-  Widget _infoCard(ComicDetails details) {
+  Widget? _tagsRow(ComicDetails details) {
     final tags = <String, ComicTag>{};
     if (details.namespacedTags.isEmpty) {
       for (final label in details.tags) {
@@ -178,6 +180,33 @@ class _ComicDetailPageState extends ConsumerState<ComicDetailPage> {
         tags[label] = tag;
       }
     }
+    if (tags.isEmpty) return null;
+    return Padding(
+      padding: _detailInsets(context, top: 0, bottom: 12),
+      child: CollapsibleTagWrap(
+        tags: tags.keys.toList(),
+        labelStyle: TagChip.labelStyle,
+        chipHorizontalPadding: TagChip.padding.horizontal,
+        chipBuilder: (label) {
+          final tag = tags[label]!;
+          return TagChip(
+            label: label,
+            onTap: !tag.canSearch
+                ? null
+                : () => Navigator.push(
+                      context,
+                      smoothRoute(ComicSearchPage.byTag(
+                        sourceKey: widget.sourceKey,
+                        tag: tag,
+                      )),
+                    ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _infoCard(ComicDetails details) {
     final cs = Theme.of(context).colorScheme;
     final compact = MediaQuery.sizeOf(context).width < 560;
     return Padding(
@@ -228,24 +257,6 @@ class _ComicDetailPageState extends ConsumerState<ComicDetailPage> {
                   ),
                   const SizedBox(height: 14),
                   _favoriteButton(details),
-                  const SizedBox(height: 14),
-                  if (tags.isNotEmpty)
-                    CollapsibleTagWrap(
-                      tags: tags.keys.toList(),
-                      labelStyle: TagChip.labelStyle,
-                      chipBuilder: (label) => TagChip(
-                        label: label,
-                        onTap: !tags[label]!.canSearch
-                            ? null
-                            : () => Navigator.push(
-                                  context,
-                                  smoothRoute(ComicSearchPage.byTag(
-                                    sourceKey: widget.sourceKey,
-                                    tag: tags[label]!,
-                                  )),
-                                ),
-                      ),
-                    ),
                   const SizedBox(height: 10),
                   _description(details.description, cs),
                 ],

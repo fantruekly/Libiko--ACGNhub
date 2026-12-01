@@ -40,15 +40,17 @@ void main() {
             (tester.widget<AnimatedContainer>(backgroundWidget).decoration
                     as BoxDecoration)
                 .color;
-        expect(background(), theme.colorScheme.primaryContainer);
+        final resting =
+            theme.colorScheme.primaryContainer.withValues(alpha: 0.78);
+        expect(background(), resting);
         expect(tester.widget<Text>(find.text(label)).style?.color,
             theme.colorScheme.onPrimaryContainer);
         await mouse.moveTo(tester.getCenter(chip));
         await tester.pumpAndSettle();
-        expect(background(), isNot(theme.colorScheme.primaryContainer));
+        expect(background()!.a, greaterThan(resting.a));
         await mouse.moveTo(Offset.zero);
         await tester.pumpAndSettle();
-        expect(background(), theme.colorScheme.primaryContainer);
+        expect(background(), resting);
       }
       await tester.tap(find.text('奇幻'));
       expect(taps, 1);
