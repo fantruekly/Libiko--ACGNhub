@@ -21,6 +21,7 @@ import 'comic_account_dialog.dart';
 import 'comic_detail_skeleton.dart';
 import 'comic_providers.dart';
 import 'comic_reader_page.dart';
+import 'comic_search.dart';
 
 EdgeInsets _detailInsets(BuildContext context,
     {double top = 20, double bottom = 24}) {
@@ -160,6 +161,23 @@ class _ComicDetailPageState extends ConsumerState<ComicDetailPage> {
   }
 
   Widget _infoCard(ComicDetails details) {
+    final tags = <String, ComicTag>{};
+    if (details.namespacedTags.isEmpty) {
+      for (final label in details.tags) {
+        tags[label] = (label: label, namespace: null);
+      }
+    } else {
+      final counts = <String, int>{};
+      for (final tag in details.namespacedTags) {
+        counts.update(tag.label, (count) => count + 1, ifAbsent: () => 1);
+      }
+      for (final tag in details.namespacedTags) {
+        final label = counts[tag.label] == 1
+            ? tag.label
+            : '${tag.namespace}: ${tag.label}';
+        tags[label] = tag;
+      }
+    }
     final cs = Theme.of(context).colorScheme;
     final compact = MediaQuery.sizeOf(context).width < 560;
     return Padding(
@@ -211,12 +229,21 @@ class _ComicDetailPageState extends ConsumerState<ComicDetailPage> {
                   const SizedBox(height: 14),
                   _favoriteButton(details),
                   const SizedBox(height: 14),
-                  if (details.tags.isNotEmpty)
+                  if (tags.isNotEmpty)
                     CollapsibleTagWrap(
-                      tags: details.tags,
+                      tags: tags.keys.toList(),
                       labelStyle: const TextStyle(
                           fontSize: 12, fontWeight: FontWeight.w600),
-                      chipBuilder: (tag) => TagChip(label: tag),
+                      chipBuilder: (label) => TagChip(
+                        label: label,
+                        onTap: () => Navigator.push(
+                          context,
+                          smoothRoute(ComicSearchPage.byTag(
+                            sourceKey: widget.sourceKey,
+                            tag: tags[label]!,
+                          )),
+                        ),
+                      ),
                     ),
                   const SizedBox(height: 10),
                   _description(details.description, cs),

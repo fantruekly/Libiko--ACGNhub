@@ -82,12 +82,15 @@ class Comic {
       };
 }
 
+typedef ComicTag = ({String label, String? namespace});
+
 class ComicDetails {
   final String id;
   final String title;
   final String? subtitle;
   final String? cover;
   final List<String> tags;
+  final List<ComicTag> namespacedTags;
   final String? description;
   final Map<String, String> chapters;
   final List<String> recommendIds;
@@ -98,6 +101,7 @@ class ComicDetails {
     this.subtitle,
     this.cover,
     this.tags = const [],
+    this.namespacedTags = const [],
     this.description,
     this.chapters = const {},
     this.recommendIds = const [],
@@ -109,6 +113,12 @@ class ComicDetails {
         subtitle: (json['subtitle'] ?? json['subTitle'])?.toString(),
         cover: json['cover']?.toString(),
         tags: _stringList(json['tags']),
+        namespacedTags: [
+          if (json['tags'] case final Map groups)
+            for (final group in groups.entries)
+              for (final label in _stringList(group.value))
+                (label: label, namespace: group.key.toString()),
+        ],
         description: json['description']?.toString(),
         chapters: _chapters(json['chapters']),
         recommendIds: _stringList(json['recommend']),
@@ -120,9 +130,8 @@ class ComicEp {
   const ComicEp({required this.images});
 
   factory ComicEp.fromJs(Map<dynamic, dynamic> json) => ComicEp(
-        images:
-            (json['images'] as List?)?.map((e) => e.toString()).toList() ??
-                const [],
+        images: (json['images'] as List?)?.map((e) => e.toString()).toList() ??
+            const [],
       );
 }
 

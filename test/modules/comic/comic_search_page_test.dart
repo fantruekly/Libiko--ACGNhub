@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:libiko/core/theme/app_theme.dart';
 import 'package:libiko/core/comic/comic_source.dart';
+import 'package:libiko/core/comic/explore_result.dart';
 import 'package:libiko/core/comic/models.dart';
 import 'package:libiko/core/widgets/chip_bar.dart';
 import 'package:libiko/modules/comic/comic_providers.dart';
@@ -13,26 +14,28 @@ class _FakeManager extends ComicSourceManager {
   final Map<String, List<Comic>> _results;
 
   @override
-  Future<List<Comic>> search(ComicSource source, String keyword,
-      {int page = 1}) async {
-    return _results[source.key] ?? const [];
+  Future<ExplorePage> searchPage(ComicSource source, String keyword,
+      {int page = 1, String? cursor, List<String> options = const []}) async {
+    return ExplorePage(comics: _results[source.key] ?? const [], maxPage: 1);
   }
 }
 
 class _FailingManager extends ComicSourceManager {
   @override
-  Future<List<Comic>> search(ComicSource source, String keyword,
-      {int page = 1}) async {
+  Future<ExplorePage> searchPage(ComicSource source, String keyword,
+      {int page = 1, String? cursor, List<String> options = const []}) async {
     throw StateError('boom');
   }
 }
 
-Widget _app({ThemeData? theme}) => ProviderScope(
+Widget _app({ThemeData? theme, Map<String, List<Comic>>? results}) =>
+    ProviderScope(
       overrides: [
-        comicSourceManagerProvider.overrideWithValue(_FakeManager({
-          'a': [const Comic(id: 'a1', title: 'A漫画')],
-          'b': [const Comic(id: 'b1', title: 'B漫画')],
-        })),
+        comicSourceManagerProvider.overrideWithValue(_FakeManager(results ??
+            {
+              'a': [const Comic(id: 'a1', title: 'A漫画')],
+              'b': [const Comic(id: 'b1', title: 'B漫画')],
+            })),
         comicSourcesProvider.overrideWith((ref) async => [
               ComicSource(
                   name: '源A', key: 'a', version: '1.0.0', canSearch: true),
@@ -64,18 +67,19 @@ void main() {
       await tester.pumpWidget(
           _app(theme: dark ? buildAppDarkTheme() : buildAppTheme()));
       await tester.pumpAndSettle();
-      expect(find.text('搜索结果'), findsOneWidget);
+      expect(find.text('搜索结果'), findsNothing);
       expect(find.text('A漫画'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }
-  testWidgets('aggregate search groups results by source', (tester) async {
+  testWidgets('aggregate search labels cards with their source',
+      (tester) async {
     await tester.pumpWidget(_app());
     await _settle(tester);
 
     expect(find.text('A漫画'), findsOneWidget);
     expect(find.text('B漫画'), findsOneWidget);
-    // 源名同时出现在 chip 和分组标题上
+    // 源名同时出现在筛选和卡片上。
     expect(find.text('源A'), findsNWidgets(2));
     expect(find.text('源B'), findsNWidgets(2));
   });
@@ -90,8 +94,46 @@ void main() {
 
     expect(find.text('B漫画'), findsOneWidget);
     expect(find.text('A漫画'), findsNothing);
-    // 单源模式不显示分组标题，源名只剩 chip
+    // 单源模式下，源名只在筛选中显示。
     expect(find.text('源B'), findsOneWidget);
+  });
+
+  testWidgets('pager and desktop resize keep whole rows and retain position',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1000, 800);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(_app(results: {
+      'a': [for (var i = 0; i < 96; i++) Comic(id: '$i', title: '漫画 $i')],
+    }));
+    await tester.pumpAndSettle();
+
+    GridView grid() => tester.widget<GridView>(find.byType(GridView));
+    int columns() =>
+        (grid().gridDelegate as SliverGridDelegateWithFixedCrossAxisCount)
+            .crossAxisCount;
+    expect(columns(), 5);
+    expect(grid().childrenDelegate.estimatedChildCount, 45);
+    expect(find.text('漫画 0'), findsOneWidget);
+    await tester.tap(find.byTooltip('下一页'));
+    await tester.pumpAndSettle();
+    expect(find.text('第 2 页'), findsOneWidget);
+    expect(find.text('漫画 45'), findsOneWidget);
+
+    tester.view.physicalSize = const Size(1320, 800);
+    await tester.pumpAndSettle();
+    expect(columns(), 7);
+    expect(grid().childrenDelegate.estimatedChildCount, 42);
+    expect(find.text('漫画 42'), findsOneWidget);
+    expect(find.text('漫画 45'), findsOneWidget);
+    await tester.tap(find.byTooltip('下一页'));
+    await tester.pumpAndSettle();
+    expect(find.text('第 3 页'), findsOneWidget);
+    expect(grid().childrenDelegate.estimatedChildCount, 12);
+    await tester.tap(find.byTooltip('下一页'));
+    await tester.pumpAndSettle();
+    expect(find.text('第 3 页'), findsOneWidget);
   });
 
   testWidgets('single-source failure names the selected source',

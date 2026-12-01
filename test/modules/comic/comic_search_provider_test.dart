@@ -1,67 +1,117 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:libiko/core/comic/comic_source.dart';
+import 'package:libiko/core/comic/explore_result.dart';
 import 'package:libiko/core/comic/models.dart';
 import 'package:libiko/modules/comic/comic_providers.dart';
 
+const _eh =
+    ComicSource(name: 'E-Hentai', key: 'eh', version: '1', canSearch: true);
+const _other =
+    ComicSource(name: '其他源', key: 'other', version: '1', canSearch: true);
+
 class _FakeManager extends ComicSourceManager {
-  _FakeManager(this._byKey, {this.throwKeys = const <String>{}});
-  final Map<String, List<Comic>> _byKey;
-  final Set<String> throwKeys;
+  final requests = <(String, String, int, String?)>[];
+  final resolvedTags = <(String, ComicTag)>[];
+  final categories = <(String, String?, String?, int)>[];
+  bool failNext = false;
+  bool useCategory = false;
 
   @override
-  Future<List<Comic>> search(ComicSource source, String keyword,
-      {int page = 1}) async {
-    if (throwKeys.contains(source.key)) throw StateError('boom ${source.key}');
-    return _byKey[source.key] ?? const [];
+  Future<
+      ({
+        String keyword,
+        bool category,
+        String? categoryParam,
+        List<String> options
+      })> resolveTag(ComicSource source, ComicTag tag) async {
+    resolvedTags.add((source.key, tag));
+    return (
+      keyword: '${tag.namespace}:${tag.label}',
+      category: useCategory,
+      categoryParam: useCategory ? 'genre' : null,
+      options: const <String>[],
+    );
+  }
+
+  @override
+  Future<ExplorePage> category(ComicSource source, int page,
+      {String? category, String? param, List<String>? options}) async {
+    categories.add((source.key, category, param, page));
+    return const ExplorePage(
+        comics: [Comic(id: '1', title: '分类漫画')], maxPage: 1);
+  }
+
+  @override
+  Future<ExplorePage> searchPage(ComicSource source, String keyword,
+      {int page = 1, String? cursor, List<String> options = const []}) async {
+    requests.add((source.key, keyword, page, cursor));
+    if (failNext) {
+      failNext = false;
+      throw StateError('retry');
+    }
+    return cursor == null
+        ? const ExplorePage(
+            comics: [Comic(id: '1', title: '一'), Comic(id: '2', title: '二')],
+            next: 'cursor2')
+        : const ExplorePage(
+            comics: [Comic(id: '2', title: '二'), Comic(id: '3', title: '三')]);
   }
 }
 
-ComicSource _source(String key) =>
-    ComicSource(name: key, key: key, version: '1.0.0', canSearch: true);
-
-ProviderContainer _container(
-        ComicSourceManager manager, List<ComicSource> sources) =>
-    ProviderContainer(overrides: [
-      comicSourceManagerProvider.overrideWithValue(manager),
-      comicSourcesProvider.overrideWith((ref) async => sources),
-    ]);
-
 void main() {
-  test('maps comics with the source key', () async {
-    final container = _container(
-      _FakeManager({
-        'a': [const Comic(id: '1', title: 'A1')],
-      }),
-      [_source('a')],
-    );
+  const tag = (label: 'gothic lolita', namespace: 'female');
+  const query = (keyword: '', sourceKey: 'eh', tag: tag);
+
+  late ProviderContainer container;
+  late _FakeManager manager;
+  setUp(() {
+    manager = _FakeManager();
+    container = ProviderContainer(overrides: [
+      comicSourceManagerProvider.overrideWithValue(manager),
+      comicSourcesProvider.overrideWith((ref) async => [_eh, _other]),
+    ]);
     addTearDown(container.dispose);
-    final results =
-        await container.read(comicSearchSourceProvider(('a', 'x')).future);
-    expect(results.single.comic.title, 'A1');
-    expect(results.single.sourceKey, 'a');
   });
 
-  test('a blank keyword is empty', () async {
-    final container = _container(_FakeManager(const {}), [_source('a')]);
-    addTearDown(container.dispose);
-    expect(await container.read(comicSearchSourceProvider(('a', '  ')).future),
-        isEmpty);
+  test('uses the tag namespace and cursor only on the owning source', () async {
+    final first = comicSearchPageProvider((query: query, start: 0, size: 2));
+    final second = comicSearchPageProvider((query: query, start: 2, size: 2));
+    final keepSession = container.listen(first, (_, __) {});
+    addTearDown(keepSession.close);
+
+    final page1 = await container.read(first.future);
+    expect(page1.results.map((result) => result.comic.id), ['1', '2']);
+    expect(page1.hasNext, isTrue);
+    final page2 = await container.read(second.future);
+    expect(page2.results.single.comic.id, '3');
+    expect(page2.results.single.sourceKey, 'eh');
+    expect(page2.hasNext, isFalse);
+    expect(manager.resolvedTags, [('eh', tag)]);
+    expect(manager.requests, [
+      ('eh', 'female:gothic lolita', 1, null),
+      ('eh', 'female:gothic lolita', 2, 'cursor2'),
+    ]);
   });
 
-  test('an unknown source is empty', () async {
-    final container = _container(_FakeManager(const {}), [_source('a')]);
-    addTearDown(container.dispose);
-    expect(
-        await container.read(comicSearchSourceProvider(('zzz', 'x')).future),
-        isEmpty);
+  test('tag category action uses the same source category endpoint', () async {
+    manager.useCategory = true;
+    final data = await container.read(
+        comicSearchPageProvider((query: query, start: 0, size: 2)).future);
+    expect(data.results.single.comic.title, '分类漫画');
+    expect(manager.categories, [('eh', 'female:gothic lolita', 'genre', 1)]);
+    expect(manager.requests, isEmpty);
   });
 
-  test('a failing source surfaces as an error', () async {
-    final container =
-        _container(_FakeManager(const {}, throwKeys: {'a'}), [_source('a')]);
-    addTearDown(container.dispose);
-    expect(container.read(comicSearchSourceProvider(('a', 'x')).future),
-        throwsA(isA<StateError>()));
+  test('failed upstream request can be retried', () async {
+    manager.failNext = true;
+    final provider = comicSearchPageProvider((query: query, start: 0, size: 2));
+    final keepSession = container.listen(provider, (_, __) {});
+    addTearDown(keepSession.close);
+    expect((await container.read(provider.future)).failedSources, [_eh]);
+    container.invalidate(provider);
+    final recovered = await container.read(provider.future);
+    expect(recovered.failedSources, isEmpty);
+    expect(recovered.results, hasLength(2));
   });
 }

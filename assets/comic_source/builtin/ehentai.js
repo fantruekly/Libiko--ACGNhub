@@ -7,7 +7,7 @@ class Ehentai extends ComicSource {
     // unique id of the source
     key = "ehentai"
 
-    version = "1.2.1"
+    version = "1.2.2"
 
     minAppVersion = "1.5.3"
 
@@ -1375,13 +1375,13 @@ class Ehentai extends ComicSource {
                     }
                 };
             }
-            if(tag.includes(' ')) {
-                tag = `"${tag}"`
-            }
+            const term = namespace === "uploader"
+                ? (tag.includes(' ') ? `"${tag}"` : tag)
+                : `${tag.replaceAll(" ", "_")}$`;
             return {
                 // 'search' or 'category'
                 action: 'search',
-                keyword: `${namespace}:${tag}`,
+                keyword: `${namespace}:${term}`,
                 // {string?} only for category action
                 param: null,
             }

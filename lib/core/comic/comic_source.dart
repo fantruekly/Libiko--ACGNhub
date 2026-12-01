@@ -600,30 +600,84 @@ class ComicSourceManager {
   }
 
   Future<List<Comic>> search(ComicSource source, String keyword,
-          {int page = 1}) =>
-      health == null
-          ? _search(source, keyword, page: page)
-          : health!.track(SourceKind.comic, source.key,
-              () => _search(source, keyword, page: page));
+          {int page = 1}) async =>
+      (await searchPage(source, keyword, page: page)).comics;
 
-  Future<List<Comic>> _search(ComicSource source, String keyword,
-      {int page = 1}) async {
+  Future<ExplorePage> searchPage(ComicSource source, String keyword,
+          {int page = 1, String? cursor, List<String> options = const []}) =>
+      health == null
+          ? _searchPage(source, keyword, page, cursor, options)
+          : health!.track(SourceKind.comic, source.key,
+              () => _searchPage(source, keyword, page, cursor, options));
+
+  Future<ExplorePage> _searchPage(ComicSource source, String keyword, int page,
+      String? cursor, List<String> options) async {
     await _ensureInitialized();
-    if (!source.canSearch) return const [];
+    if (!source.canSearch) return const ExplorePage(comics: []);
     final result = await _engine.evaluate('''
       (async () => {
         const s = await globalThis.__libiko_instance(${jsonEncode(source.key)});
         const keyword = ${jsonEncode(keyword)};
         if (typeof s.search?.load === 'function') {
-          return s.search.load(keyword, {}, $page);
+          return s.search.load(keyword, ${options.isEmpty ? '{}' : jsonEncode(options)}, $page);
         }
-        if ($page === 1 && typeof s.search?.loadNext === 'function') {
-          return s.search.loadNext(keyword, [], null);
+        if (($page === 1 || ${jsonEncode(cursor)} !== null) &&
+            typeof s.search?.loadNext === 'function') {
+          return s.search.loadNext(keyword, ${jsonEncode(options)}, ${jsonEncode(cursor)});
         }
         return { comics: [] };
       })()
     ''');
-    return parseExploreResult(result).comics;
+    return parseExploreResult(result);
+  }
+
+  Future<
+      ({
+        String keyword,
+        String? categoryParam,
+        bool category,
+        List<String> options
+      })> resolveTag(ComicSource source, ComicTag tag) async {
+    await _ensureInitialized();
+    final result = await _engine.evaluate('''
+      (async () => {
+        const s = await globalThis.__libiko_instance(${jsonEncode(source.key)});
+        const namespace = ${jsonEncode(tag.namespace ?? '')};
+        const label = ${jsonEncode(tag.label)};
+        if (typeof s.comic?.onClickTag === 'function') {
+          return s.comic.onClickTag(namespace, label);
+        }
+        if (typeof s.categoryComics?.load === 'function' &&
+            ["标签", "標籤", "类型", "類型", "主题", "主題", "Tags"].includes(namespace)) {
+          for (const part of s.category?.parts ?? []) {
+            const index = part.categories?.indexOf(label) ?? -1;
+            if (index >= 0 && part.itemType === 'category') {
+              return { action: 'category', keyword: label, param: part.categoryParams?.[index] };
+            }
+          }
+        }
+        return null;
+      })()
+    ''');
+    if (result is Map) {
+      final attributes = result['attributes'];
+      final values = attributes is Map ? attributes : result;
+      final options = values['options'];
+      return (
+        keyword: values['keyword']?.toString() ?? tag.label,
+        categoryParam: values['param']?.toString(),
+        category: (result['action'] ?? result['page']) == 'category',
+        options: options is List
+            ? options.map((option) => option.toString()).toList()
+            : const <String>[],
+      );
+    }
+    return (
+      keyword: tag.label,
+      categoryParam: null,
+      category: false,
+      options: const <String>[],
+    );
   }
 
   Future<ExplorePage> explore(ComicSource source, int sectionIndex,
@@ -782,7 +836,9 @@ class ComicSourceManager {
     final result = await _engine.evaluate('''
       (async () => {
         const s = await globalThis.__libiko_instance(${jsonEncode(source.key)});
-        return s.comic.loadInfo(${jsonEncode(id)});
+        const info = await s.comic.loadInfo(${jsonEncode(id)});
+        if (info?.tags instanceof Map) info.tags = Object.fromEntries(info.tags);
+        return info;
       })()
     ''');
     if (result is! Map) {

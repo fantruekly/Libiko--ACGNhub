@@ -556,6 +556,7 @@ String _relativeTime(DateTime time) {
 
 class ComicCard extends StatelessWidget {
   final String title;
+  final String? sourceLabel;
   final String? cover;
   final String? heroTag;
   final VoidCallback? onTap;
@@ -563,6 +564,7 @@ class ComicCard extends StatelessWidget {
   const ComicCard({
     super.key,
     required this.title,
+    this.sourceLabel,
     this.cover,
     this.heroTag,
     this.onTap,
@@ -604,7 +606,38 @@ class ComicCard extends StatelessWidget {
                 border: Border.all(
                     color: cs.outlineVariant.withValues(alpha: 0.45)),
               ),
-              child: image,
+              child: sourceLabel == null
+                  ? image
+                  : Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        image,
+                        Positioned(
+                          left: 6,
+                          right: 6,
+                          bottom: 6,
+                          child: Align(
+                            alignment: Alignment.bottomLeft,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: cs.surface.withValues(alpha: 0.92),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 6, vertical: 2),
+                                child: Text(
+                                  sourceLabel!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.labelSmall,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
             )),
             PosterTitle(title),
           ],

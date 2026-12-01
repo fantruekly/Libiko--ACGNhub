@@ -287,25 +287,127 @@ class ComicSearchResult {
   const ComicSearchResult({required this.comic, required this.sourceKey});
 }
 
-/// 单个漫画源的搜索结果，按源独立。
-/// 页面据此按源渐进展示：哪个源先返回就先显示。
-/// 注意：所有漫画源共用一个 JS 引擎，搜索在引擎层是串行的。
-final comicSearchSourceProvider =
-    FutureProvider.family<List<ComicSearchResult>, (String, String)>(
-        (ref, key) async {
-  final (sourceKey, keyword) = key;
-  final k = keyword.trim();
-  if (k.isEmpty) return const [];
-  final manager = ref.watch(comicSourceManagerProvider);
-  final sources = await ref.watch(comicSourcesProvider.future);
-  final source = sources.where((s) => s.key == sourceKey).firstOrNull;
-  if (source == null) return const [];
-  final comics = await manager.search(source, k);
-  return [
-    for (final comic in comics)
-      ComicSearchResult(comic: comic, sourceKey: sourceKey),
-  ];
+typedef ComicSearchQuery = ({String keyword, String? sourceKey, ComicTag? tag});
+typedef ComicSearchWindow = ({ComicSearchQuery query, int start, int size});
+typedef ComicSearchPageData = ({
+  List<ComicSearchResult> results,
+  List<ComicSource> failedSources,
+  bool hasNext,
 });
+
+final _comicSearchSessionProvider = Provider.autoDispose
+    .family<_ComicSearchSession, ComicSearchQuery>((ref, query) =>
+        _ComicSearchSession(ref.watch(comicSourceManagerProvider), query));
+
+final comicSearchPageProvider = FutureProvider.autoDispose
+    .family<ComicSearchPageData, ComicSearchWindow>((ref, window) async {
+  final query = window.query;
+  final session = ref.watch(_comicSearchSessionProvider(query));
+  final sources = query.tag != null
+      ? [await ref.watch(comicSourceByKeyProvider(query.sourceKey!).future)]
+          .whereType<ComicSource>()
+      : (await ref.watch(comicSourcesProvider.future)).where((s) =>
+          s.canSearch && (query.sourceKey == null || s.key == query.sourceKey));
+  return session.page(sources, window.start, window.size);
+});
+
+class _ComicSearchSession {
+  _ComicSearchSession(this.manager, this.query);
+
+  final ComicSourceManager manager;
+  final ComicSearchQuery query;
+  final _sourcePages = <(ComicSource, int), Future<ExplorePage>>{};
+  Future<
+      ({
+        String keyword,
+        String? categoryParam,
+        bool category,
+        List<String> options
+      })>? _tagTarget;
+
+  Future<ExplorePage> _fetch(
+      ComicSource source, int page, String? cursor) async {
+    final key = (source, page);
+    final future = _sourcePages.putIfAbsent(key, () async {
+      final tag = query.tag;
+      if (tag == null) {
+        return manager.searchPage(source, query.keyword,
+            page: page, cursor: cursor);
+      }
+      final resolution = _tagTarget ??= manager.resolveTag(source, tag);
+      try {
+        final target = await resolution;
+        if (target.category) {
+          final data = await manager.category(source, page,
+              category: target.keyword, param: target.categoryParam);
+          if (data.maxPage == null &&
+              data.next == null &&
+              data.comics.isNotEmpty) {
+            return ExplorePage(comics: data.comics, maxPage: page + 1);
+          }
+          return data;
+        }
+        return manager.searchPage(source, target.keyword,
+            page: page, cursor: cursor, options: target.options);
+      } catch (_) {
+        if (identical(_tagTarget, resolution)) _tagTarget = null;
+        rethrow;
+      }
+    });
+    try {
+      return await future;
+    } catch (_) {
+      if (identical(_sourcePages[key], future)) _sourcePages.remove(key);
+      rethrow;
+    }
+  }
+
+  Future<ComicSearchPageData> page(
+      Iterable<ComicSource> sources, int start, int size) async {
+    final results = <ComicSearchResult>[];
+    final failed = <ComicSource>[];
+    final seen = <(String, String)>{};
+    var active = {for (final source in sources) source: null as String?};
+    final end = start + size;
+    for (var page = 1; active.isNotEmpty && results.length <= end; page++) {
+      final batches = await Future.wait([
+        for (final entry in active.entries)
+          _fetch(entry.key, page, entry.value).then(
+            (data) => (source: entry.key, data: data as ExplorePage?),
+            onError: (Object _, StackTrace __) =>
+                (source: entry.key, data: null as ExplorePage?),
+          ),
+      ]);
+      final next = <ComicSource, String?>{};
+      for (final batch in batches) {
+        final data = batch.data;
+        if (data == null) {
+          failed.add(batch.source);
+          continue;
+        }
+        final unique = data.comics
+            .where((comic) => seen.add((batch.source.key, comic.id)))
+            .toList();
+        results.addAll([
+          for (final comic in unique)
+            ComicSearchResult(comic: comic, sourceKey: batch.source.key),
+        ]);
+        // Some sources repeat their last page or return the same cursor.
+        if (unique.isNotEmpty &&
+            ((data.next != null && data.next != active[batch.source]) ||
+                (data.next == null && page < (data.maxPage ?? 1)))) {
+          next[batch.source] = data.next;
+        }
+      }
+      active = next;
+    }
+    return (
+      results: results.skip(start).take(size).toList(),
+      failedSources: failed,
+      hasNext: results.length > end,
+    );
+  }
+}
 
 final comicDetailProvider =
     FutureProvider.family<ComicDetails, (String, String)>((ref, key) async {
