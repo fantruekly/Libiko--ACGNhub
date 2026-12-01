@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../core/widgets/button_grid.dart';
 import '../../core/widgets/glass_surface.dart';
+import '../../core/widgets/pill_button.dart';
 
 /// A shimmering skeleton shaped like the comic detail page (cover + info card +
 /// chapter grid), shown while the detail loads.
@@ -129,12 +131,11 @@ class _ComicDetailSkeletonState extends State<ComicDetailSkeleton>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _bar(120, 18, o),
-                  const SizedBox(height: 14),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
+                  const SizedBox(height: 12),
+                  ButtonGrid(
                     children: [
-                      for (var i = 0; i < 6; i++) _bar(150, 40, o),
+                      for (var i = 0; i < 6; i++)
+                        _bar(double.infinity, PillButton.height, o),
                     ],
                   ),
                 ],

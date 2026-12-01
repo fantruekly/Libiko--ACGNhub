@@ -96,7 +96,7 @@ class _DiscoverTabState extends ConsumerState<_DiscoverTab>
     final sourcesAsync = ref.watch(comicSourcesProvider);
 
     return sourcesAsync.when(
-      loading: () => const ShimmerLoader(crossAxisCount: 6),
+      loading: _comicGridPlaceholder,
       error: (_, __) => EmptyState(
         icon: Icons.cloud_off_rounded,
         message: '加载失败',
@@ -264,12 +264,7 @@ class _DiscoverTabState extends ConsumerState<_DiscoverTab>
             id: (source.key, section, part, _page),
             index: sourceIndex * 1000000 + section * 10000 + part * 100 + _page,
             child: async.when(
-              loading: () => const ShimmerLoader(
-                crossAxisCount: 6,
-                mobileTitleExtent: 48,
-                itemCount: 12,
-                padding: EdgeInsets.fromLTRB(16, 8, 16, 24),
-              ),
+              loading: _comicGridPlaceholder,
               error: (_, __) {
                 _lastPage = null;
                 final needsLogin = source.requireLogin;
@@ -314,7 +309,7 @@ class _DiscoverTabState extends ConsumerState<_DiscoverTab>
                 }
                 return _comicGrid(
                   count: data.comics.length,
-                  itemBuilder: (i) => ComicCard(
+                  itemBuilder: (_, i) => ComicCard(
                     title: data.comics[i].title,
                     cover: data.comics[i].cover,
                     heroTag: 'comic_${source.key}_${data.comics[i].id}',
@@ -361,7 +356,7 @@ class _FavoritesTab extends ConsumerWidget {
     }
     return _comicGrid(
       count: favorites.length,
-      itemBuilder: (i) => ComicCard(
+      itemBuilder: (_, i) => ComicCard(
         title: favorites[i].title,
         cover: favorites[i].cover,
         heroTag: 'comic_${favorites[i].sourceKey}_${favorites[i].comicId}',
@@ -516,9 +511,14 @@ Future<void> _confirmClear(BuildContext context, WidgetRef ref) async {
   await ref.read(comicHistoryProvider.notifier).clear();
 }
 
+Widget _comicGridPlaceholder() => ShimmerLoader(
+      builder: (_, itemBuilder) =>
+          _comicGrid(count: 12, itemBuilder: itemBuilder),
+    );
+
 Widget _comicGrid({
   required int count,
-  required Widget Function(int) itemBuilder,
+  required IndexedWidgetBuilder itemBuilder,
 }) {
   return AdaptiveGridView(
     responsiveColumns: true,
@@ -526,7 +526,7 @@ Widget _comicGrid({
     itemCount: count,
     mobileColumns: mobilePosterColumns,
     padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-    itemBuilder: (_, i) => itemBuilder(i),
+    itemBuilder: itemBuilder,
   );
 }
 

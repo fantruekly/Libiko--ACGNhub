@@ -249,12 +249,7 @@ class _ExploreTabState extends ConsumerState<_ExploreTab>
                 id: (_sourceId, '__home__'),
                 index: sourceIndex * 1000000,
                 child: async.when(
-                  loading: () => const ShimmerLoader(
-                      crossAxisCount: 6,
-                      mobileTitleExtent: 48,
-                      itemCount: 12,
-                      aspectRatio: 0.58,
-                      padding: EdgeInsets.fromLTRB(16, 8, 16, 24)),
+                  loading: _gridPlaceholder,
                   error: (_, __) => EmptyState(
                     icon: Icons.cloud_off_rounded,
                     message: '加载失败',
@@ -292,12 +287,7 @@ class _ExploreTabState extends ConsumerState<_ExploreTab>
                   _optionIndex * 100 +
                   _page,
               child: async.when(
-                loading: () => const ShimmerLoader(
-                    crossAxisCount: 6,
-                    mobileTitleExtent: 48,
-                    itemCount: 12,
-                    aspectRatio: 0.58,
-                    padding: EdgeInsets.fromLTRB(16, 8, 16, 24)),
+                loading: _gridPlaceholder,
                 error: (_, __) {
                   _lastHasMore = null;
                   return EmptyState(
@@ -329,18 +319,26 @@ class _ExploreTabState extends ConsumerState<_ExploreTab>
     );
   }
 
+  Widget _gridPlaceholder() => ShimmerLoader(
+        builder: (_, itemBuilder) => _catalogGrid(12, itemBuilder),
+      );
+
+  Widget _catalogGrid(int count, IndexedWidgetBuilder itemBuilder) =>
+      AdaptiveGridView(
+        responsiveColumns: true,
+        mobileTitleExtent: 48,
+        itemCount: count,
+        mobileColumns: mobilePosterColumns,
+        itemBuilder: itemBuilder,
+      );
+
   Widget _grid(List<Novel> items) {
     if (items.isEmpty) {
       return const EmptyState(icon: Icons.menu_book_rounded, message: '暂无内容');
     }
-    return AdaptiveGridView(
-      responsiveColumns: true,
-      mobileTitleExtent: 48,
-      itemCount: items.length,
-      mobileColumns: mobilePosterColumns,
-      desktopAspectRatio: 0.58,
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-      itemBuilder: (_, i) => NovelCard(
+    return _catalogGrid(
+      items.length,
+      (_, i) => NovelCard(
         novel: items[i],
         heroTag: 'novel_${_sourceId}_${items[i].id}',
         onTap: () => Navigator.push(

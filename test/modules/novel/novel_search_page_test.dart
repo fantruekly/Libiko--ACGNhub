@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:libiko/core/theme/app_theme.dart';
 import 'package:libiko/core/novel/models.dart';
 import 'package:libiko/core/novel/novel_source.dart';
+import 'package:libiko/modules/novel/novel_home.dart';
 import 'package:libiko/modules/novel/novel_providers.dart';
 import 'package:libiko/modules/novel/novel_search.dart';
 
@@ -62,6 +65,53 @@ Widget _app(List<Novel> results, {ThemeData? theme}) => ProviderScope(
     );
 
 void main() {
+  for (final byTag in [false, true]) {
+    testWidgets('search placeholders match cards at narrow width ($byTag)',
+        (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 800);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final loading = Completer<NovelList>();
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          novelSourceManagerProvider.overrideWithValue(
+              NovelSourceManager(sources: [_FakeSource(const [])])),
+          novelSearchPageProvider(('fake', '奇幻', byTag, 1))
+              .overrideWith((ref) => loading.future),
+        ],
+        child: MaterialApp(
+          home: byTag
+              ? const NovelSearchPage.byTag(sourceKey: 'fake', tag: '奇幻')
+              : const NovelSearchPage(initialKeyword: '奇幻'),
+        ),
+      ));
+      final placeholder = find
+          .descendant(
+              of: find.byType(SliverGrid),
+              matching: find.byType(AnimatedBuilder))
+          .first;
+      final loadingSize = tester.getSize(placeholder);
+      final loadingDelegate = tester
+          .widget<GridView>(find.byType(GridView))
+          .gridDelegate as SliverGridDelegateWithFixedCrossAxisCount;
+      loading.complete(const NovelList(
+        items: [Novel(id: '1', title: '作品', author: '作者')],
+        page: 1,
+        hasMore: false,
+      ));
+      await tester.pumpAndSettle();
+      final loadedDelegate = tester
+          .widget<GridView>(find.byType(GridView))
+          .gridDelegate as SliverGridDelegateWithFixedCrossAxisCount;
+      expect(loadedDelegate.shouldRelayout(loadingDelegate), isFalse);
+      expect(tester.getSize(find.byType(NovelCard)).width, loadingSize.width);
+      if (byTag) {
+        expect(tester.getSize(find.byType(NovelCard)), loadingSize);
+      }
+    });
+  }
+
   for (final dark in [false, true]) {
     testWidgets(
         '320px ${dark ? "dark" : "light"} search preserves metadata with enlarged text',

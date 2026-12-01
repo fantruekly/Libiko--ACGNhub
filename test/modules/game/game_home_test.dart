@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -56,6 +58,46 @@ class _NekoFakeSource implements GameSource {
 }
 
 void main() {
+  testWidgets('game placeholders match wide covers with enlarged text',
+      (tester) async {
+    tester.view.physicalSize = const Size(1100, 800);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final loading = Completer<GameList>();
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        gameSourceManagerProvider
+            .overrideWithValue(GameSourceManager(sources: [_FakeSource()])),
+        gameBrowseProvider(('galgamezywz', 'latest', 1))
+            .overrideWith((ref) => loading.future),
+      ],
+      child: const MaterialApp(home: Scaffold(body: GameHomePage())),
+    ));
+    final placeholder = find
+        .descendant(
+            of: find.byType(SliverGrid), matching: find.byType(AnimatedBuilder))
+        .first;
+    final loadingSize = tester.getSize(placeholder);
+    final loadingGrid = tester.widget<GridView>(find.byType(GridView));
+    loading.complete(const GameList(
+      items: [Game(id: '1', title: '作品')],
+      page: 1,
+      hasMore: false,
+    ));
+    await tester.pumpAndSettle();
+    final loadedGrid = tester.widget<GridView>(find.byType(GridView));
+    expect(loadedGrid.gridDelegate,
+        isA<SliverGridDelegateWithFixedCrossAxisCount>());
+    expect(
+        loadedGrid.gridDelegate.shouldRelayout(loadingGrid.gridDelegate
+            as SliverGridDelegateWithFixedCrossAxisCount),
+        isFalse);
+    expect(tester.getSize(find.byType(GameCard)), loadingSize);
+  });
+
   testWidgets('renders source/section chips, grid and pager', (tester) async {
     final container = ProviderContainer(overrides: [
       gameSourceManagerProvider

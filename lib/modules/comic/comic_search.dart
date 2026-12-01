@@ -144,7 +144,7 @@ class _ComicSearchPageState extends ConsumerState<ComicSearchPage> {
       return const EmptyState(icon: Icons.search_rounded, message: '输入关键词搜索漫画');
     }
     if (sources.isLoading && !sources.hasValue) {
-      return _placeholder(grid.crossAxisCount);
+      return ShimmerLoader.grid(grid: grid, padding: _gridPadding);
     }
     if (sources.hasError && !sources.hasValue) {
       return EmptyState(
@@ -175,7 +175,8 @@ class _ComicSearchPageState extends ConsumerState<ComicSearchPage> {
       children: [
         Expanded(
           child: async.when(
-            loading: () => _placeholder(grid.crossAxisCount),
+            loading: () =>
+                ShimmerLoader.grid(grid: grid, padding: _gridPadding),
             error: (_, __) => EmptyState(
               icon: Icons.error_outline_rounded,
               message: failureMessage,
@@ -243,10 +244,4 @@ class _ComicSearchPageState extends ConsumerState<ComicSearchPage> {
       ],
     );
   }
-
-  Widget _placeholder(int columns) => ShimmerLoader(
-        mobileTitleExtent: 48,
-        itemCount: columns * 3,
-        padding: _gridPadding,
-      );
 }

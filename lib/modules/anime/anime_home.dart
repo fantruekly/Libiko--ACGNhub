@@ -169,29 +169,7 @@ class _FeedViewState extends ConsumerState<_FeedView>
       ..sort((a, b) => b.watchedAt.compareTo(a.watchedAt));
 
     return async.when(
-      loading: () => LayoutBuilder(builder: (context, constraints) {
-        const padding = 16.0;
-        return ShimmerLoader(
-          mobileTitleExtent: 48,
-          padding: isDesktop
-              ? const EdgeInsets.all(16)
-              : const EdgeInsets.fromLTRB(padding, 0, padding, 24),
-          mobileHeader: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (recent.isNotEmpty && widget.feed == AnimeFeed.trending) ...[
-                _sectionHeading('继续观看', cs, padding),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: padding),
-                  child: _resumeCards(context, recent.take(2).toList(),
-                      constraints.maxWidth - 32),
-                ),
-              ],
-              _sectionHeading(_label, cs, padding),
-            ],
-          ),
-        );
-      }),
+      loading: () => _feedLayout(cs, recent),
       error: (_, __) => EmptyState(
         icon: Icons.cloud_off_rounded,
         message: '加载失败',
@@ -204,96 +182,113 @@ class _FeedViewState extends ConsumerState<_FeedView>
         final items = [...works, ..._extra]
             .where((work) => identities.add(_identity(work)))
             .toList();
-        return LayoutBuilder(builder: (context, constraints) {
-          final padding = !isDesktop
-              ? 16.0
-              : constraints.maxWidth >= 900
-                  ? 32.0
-                  : 20.0;
-          final available = constraints.maxWidth - padding * 2;
-          final columns = (available / 176).floor().clamp(2, 8);
-          final scale = MediaQuery.textScalerOf(context).scale(13) / 13;
-          final cardWidth = (available - (columns - 1) * 18) / columns;
-          return NotificationListener<ScrollNotification>(
-            onNotification: _onScrollNotification,
-            child: RefreshIndicator(
-              onRefresh: _refresh,
-              child: CustomScrollView(
-                primary: false,
-                physics: const AlwaysScrollableScrollPhysics(),
-                slivers: [
-                  if (recent.isNotEmpty &&
-                      widget.feed == AnimeFeed.trending) ...[
-                    _sectionTitle('继续观看', cs, padding),
-                    SliverPadding(
-                      padding: EdgeInsets.symmetric(horizontal: padding),
-                      sliver: SliverToBoxAdapter(
-                        child: _resumeCards(
-                            context, recent.take(2).toList(), available),
-                      ),
-                    ),
-                  ],
-                  _sectionTitle(_label, cs, padding),
-                  items.isEmpty
-                      ? SliverToBoxAdapter(
-                          child: SizedBox(
-                            height: 300,
-                            child: EmptyState(
-                                icon: Icons.live_tv_rounded, message: '暂无内容'),
-                          ),
-                        )
-                      : SliverPadding(
-                          padding: EdgeInsets.fromLTRB(padding, 0, padding, 24),
-                          sliver: SliverGrid(
-                            gridDelegate: !isDesktop
-                                ? responsivePosterGridDelegate(
-                                    context, available, 2 / 3, 48,
-                                    mobileColumns: mobilePosterColumns)
-                                : SliverGridDelegateWithFixedCrossAxisCount(
-                                    crossAxisCount: columns,
-                                    crossAxisSpacing: 18,
-                                    mainAxisSpacing: 24,
-                                    mainAxisExtent:
-                                        cardWidth * 1.5 + 48 * scale,
-                                  ),
-                            delegate: SliverChildBuilderDelegate(
-                                (_, i) => WorkCard(
-                                      work: items[i],
-                                      onTap: () => _openWork(context, items[i]),
-                                    ),
-                                childCount: items.length),
-                          ),
-                        ),
-                  if (_canLoadMore)
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.only(bottom: 24),
-                        child: Center(
-                          child: _loadingMore
-                              ? SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: cs.primary.withValues(alpha: 0.4),
-                                  ),
-                                )
-                              : TextButton.icon(
-                                  onPressed: _loadMore,
-                                  icon: const Icon(Icons.expand_more_rounded,
-                                      size: 18),
-                                  label: const Text('加载更多'),
-                                ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          );
-        });
+        return _feedLayout(cs, recent, items);
       },
     );
+  }
+
+  Widget _feedLayout(ColorScheme cs, List<WatchRecord> recent,
+      [List<Work>? items]) {
+    return LayoutBuilder(builder: (context, constraints) {
+      final padding = !isDesktop
+          ? 16.0
+          : constraints.maxWidth >= 900
+              ? 32.0
+              : 20.0;
+      final available = constraints.maxWidth - padding * 2;
+      final columns = (available / 176).floor().clamp(2, 8);
+      final scale = MediaQuery.textScalerOf(context).scale(13) / 13;
+      final cardWidth = (available - (columns - 1) * 18) / columns;
+      final grid = !isDesktop
+          ? responsivePosterGridDelegate(context, available, 2 / 3, 48,
+              mobileColumns: mobilePosterColumns)
+          : SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              crossAxisSpacing: 18,
+              mainAxisSpacing: 24,
+              mainAxisExtent: cardWidth * 1.5 + 48 * scale,
+            );
+
+      Widget scroll(IndexedWidgetBuilder itemBuilder, int count) {
+        return CustomScrollView(
+          primary: false,
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            if (recent.isNotEmpty && widget.feed == AnimeFeed.trending) ...[
+              _sectionTitle('继续观看', cs, padding),
+              SliverPadding(
+                padding: EdgeInsets.symmetric(horizontal: padding),
+                sliver: SliverToBoxAdapter(
+                  child:
+                      _resumeCards(context, recent.take(2).toList(), available),
+                ),
+              ),
+            ],
+            _sectionTitle(_label, cs, padding),
+            if (count == 0)
+              const SliverToBoxAdapter(
+                child: SizedBox(
+                  height: 300,
+                  child:
+                      EmptyState(icon: Icons.live_tv_rounded, message: '暂无内容'),
+                ),
+              )
+            else
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(padding, 0, padding, 24),
+                sliver: SliverGrid(
+                  gridDelegate: grid,
+                  delegate: SliverChildBuilderDelegate(itemBuilder,
+                      childCount: count),
+                ),
+              ),
+            if (items != null && _canLoadMore)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 24),
+                  child: Center(
+                    child: _loadingMore
+                        ? SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: cs.primary.withValues(alpha: 0.4),
+                            ),
+                          )
+                        : TextButton.icon(
+                            onPressed: _loadMore,
+                            icon:
+                                const Icon(Icons.expand_more_rounded, size: 18),
+                            label: const Text('加载更多'),
+                          ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      }
+
+      if (items == null) {
+        return ShimmerLoader(
+          builder: (_, itemBuilder) =>
+              scroll(itemBuilder, grid.crossAxisCount * 3),
+        );
+      }
+      return NotificationListener<ScrollNotification>(
+        onNotification: _onScrollNotification,
+        child: RefreshIndicator(
+          onRefresh: _refresh,
+          child: scroll(
+            (context, i) => WorkCard(
+              work: items[i],
+              onTap: () => _openWork(context, items[i]),
+            ),
+            items.length,
+          ),
+        ),
+      );
+    });
   }
 
   static String _identity(Work work) => '${work.sourceId}\u0000${work.id}';

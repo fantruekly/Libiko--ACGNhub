@@ -4,8 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/game/game_image.dart';
 import '../../core/game/game_source.dart';
 import '../../core/game/models.dart';
-import '../../core/platform.dart';
-import '../../core/widgets/adaptive_grid.dart';
 import '../../core/widgets/chip_bar.dart';
 import '../../core/widgets/chip_nav.dart';
 import '../../core/widgets/empty_state.dart';
@@ -194,24 +192,10 @@ class _GameHomePageState extends ConsumerState<GameHomePage> {
             id: key,
             index: sourceIndex * 10000 + _optionIndex * 100 + _page,
             child: async.when(
-              loading: () => LayoutBuilder(builder: (context, constraints) {
-                final columns = gameGridColumnsFor(constraints.maxWidth);
-                final cellW =
-                    gameGridCellWidth(constraints.maxWidth, columns: columns);
-                final mobileCellW = constraints.maxWidth - 32;
-                final mobileAspect =
-                    mobileCellW / (mobileCellW * 2 / 3 + gameGridTitleExtent);
-                return ShimmerLoader(
-                    crossAxisCount: columns,
-                    mobileColumns: 1,
-                    itemCount: 8,
-                    aspectRatio: isDesktop
-                        ? cellW /
-                            gameGridCellExtent(constraints.maxWidth,
-                                columns: columns)
-                        : mobileAspect,
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 24));
-              }),
+              loading: () => ShimmerLoader(
+                builder: (_, itemBuilder) =>
+                    GameCatalogGrid(itemCount: 8, itemBuilder: itemBuilder),
+              ),
               error: (_, __) => EmptyState(
                 icon: Icons.cloud_off_rounded,
                 message: '加载失败',
@@ -239,44 +223,21 @@ class _GameHomePageState extends ConsumerState<GameHomePage> {
     if (items.isEmpty) {
       return const EmptyState(icon: Icons.games_rounded, message: '暂无内容');
     }
-    return LayoutBuilder(builder: (context, constraints) {
-      Widget gameCell(BuildContext context, int i) => GameCard(
-            game: items[i],
-            heroTag: 'game_${_sourceId}_${items[i].id}',
-            onTap: () => Navigator.push(
-              context,
-              smoothRoute(GameDetailPage(
-                sourceKey: _sourceId,
-                gameId: items[i].id,
-                title: items[i].title,
-                cover: items[i].coverUrl,
-              )),
-            ),
-          );
-      if (isDesktop) {
-        final columns = gameGridColumnsFor(constraints.maxWidth);
-        final scale = MediaQuery.textScalerOf(context).scale(13) / 13;
-        return GridView.builder(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: columns,
-              mainAxisSpacing: 20,
-              crossAxisSpacing: gameGridSpacing,
-              mainAxisExtent: gameGridCellExtent(constraints.maxWidth,
-                  columns: columns, textScale: scale)),
-          itemCount: items.length,
-          itemBuilder: gameCell,
-        );
-      }
-      return AdaptiveGridView(
-        itemCount: items.length,
-        mobileColumns: 1,
-        mobileTitleExtent:
-            38 * MediaQuery.textScalerOf(context).scale(13) / 13 + 8,
-        mobileCoverRatio: 3 / 2,
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-        itemBuilder: gameCell,
-      );
-    });
+    return GameCatalogGrid(
+      itemCount: items.length,
+      itemBuilder: (context, i) => GameCard(
+        game: items[i],
+        heroTag: 'game_${_sourceId}_${items[i].id}',
+        onTap: () => Navigator.push(
+          context,
+          smoothRoute(GameDetailPage(
+            sourceKey: _sourceId,
+            gameId: items[i].id,
+            title: items[i].title,
+            cover: items[i].coverUrl,
+          )),
+        ),
+      ),
+    );
   }
 }

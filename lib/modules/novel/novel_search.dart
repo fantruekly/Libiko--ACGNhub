@@ -162,10 +162,10 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
     if (items.isNotEmpty) {
       content = _grid(items, names, grid, (query, start));
     } else if (pending) {
-      content = ShimmerLoader(
-        mobileTitleExtent: _titleExtent,
-        itemCount: grid.crossAxisCount * 3,
+      content = ShimmerLoader.grid(
+        grid: grid,
         padding: _padding,
+        showSource: tag == null,
       );
     } else if (failed.isNotEmpty) {
       content = EmptyState(

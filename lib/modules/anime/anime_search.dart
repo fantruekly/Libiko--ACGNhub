@@ -176,7 +176,10 @@ class _AnimeSearchPageState extends ConsumerState<AnimeSearchPage> {
   Widget _body() {
     final tag = widget.tag;
     if (_loading || (tag != null && !_hasSearched)) {
-      return const ShimmerLoader(mobileTitleExtent: 44);
+      return ShimmerLoader(
+        builder: (_, itemBuilder) =>
+            _resultGrid(12, itemBuilder, loading: true),
+      );
     }
     if (_error != null) {
       return EmptyState(
@@ -196,29 +199,32 @@ class _AnimeSearchPageState extends ConsumerState<AnimeSearchPage> {
               : '没有找到带「$tag」标签的动漫');
     }
 
-    return tag != null
-        ? _tagResults()
-        : AdaptiveGridView(
-            responsiveColumns: true,
-            itemCount: _results.length,
-            mobileColumns: mobilePosterColumns,
-            desktopColumns: 5,
-            padding: const EdgeInsets.all(16),
-            itemBuilder: _resultCard,
-          );
+    return _resultGrid(_results.length, _resultCard);
   }
 
-  Widget _tagResults() => CustomScrollView(
-        controller: _tagScroll,
-        slivers: [
-          SliverAdaptiveGrid(
-            responsiveColumns: true,
-            itemCount: _results.length,
-            mobileColumns: mobilePosterColumns,
-            mobileTitleExtent: 44,
-            padding: const EdgeInsets.all(16),
-            itemBuilder: _resultCard,
-          ),
+  Widget _resultGrid(int count, IndexedWidgetBuilder itemBuilder,
+      {bool loading = false}) {
+    const padding = EdgeInsets.all(16);
+    if (widget.tag == null) {
+      return AdaptiveGridView(
+        responsiveColumns: true,
+        itemCount: count,
+        mobileColumns: mobilePosterColumns,
+        padding: padding,
+        itemBuilder: itemBuilder,
+      );
+    }
+    return CustomScrollView(
+      controller: _tagScroll,
+      slivers: [
+        SliverAdaptiveGrid(
+          responsiveColumns: true,
+          itemCount: count,
+          mobileColumns: mobilePosterColumns,
+          padding: padding,
+          itemBuilder: itemBuilder,
+        ),
+        if (!loading)
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.only(bottom: 24),
@@ -235,8 +241,9 @@ class _AnimeSearchPageState extends ConsumerState<AnimeSearchPage> {
               ),
             ),
           ),
-        ],
-      );
+      ],
+    );
+  }
 
   Widget _resultCard(BuildContext context, int index) {
     final work = _results[index];
