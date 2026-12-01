@@ -13,6 +13,7 @@ class _FakeSource extends NovelSource {
   final List<Novel> results;
   final Duration delay;
   final String _id;
+  final tagRequests = <(String, int)>[];
   @override
   String get id => _id;
   @override
@@ -30,6 +31,17 @@ class _FakeSource extends NovelSource {
   Future<List<Novel>> search(String keyword, {int page = 1}) async {
     if (delay > Duration.zero) await Future<void>.delayed(delay);
     return results;
+  }
+
+  @override
+  Future<NovelList> searchByTag(String tag, {int page = 1}) async {
+    tagRequests.add((tag, page));
+    final start = (page - 1) * 20;
+    return NovelList(
+      items: results.skip(start).take(20).toList(),
+      page: page,
+      hasMore: start + 20 < results.length,
+    );
   }
 
   @override
@@ -138,5 +150,39 @@ void main() {
     expect(find.text('作者：作者甲'), findsOneWidget);
     expect(find.text('作者：作者乙'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('tag pages fill whole rows and keep position when resized',
+      (tester) async {
+    tester.view.physicalSize = const Size(1000, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final target = _FakeSource(
+        [for (var i = 0; i < 95; i++) Novel(id: '$i', title: '作品 $i')]);
+    final other = _FakeSource(const [], id: 'other');
+    await tester.pumpWidget(ProviderScope(
+        overrides: [
+          novelSourceManagerProvider
+              .overrideWithValue(NovelSourceManager(sources: [target, other])),
+        ],
+        child: const MaterialApp(
+            home: NovelSearchPage.byTag(sourceKey: 'fake', tag: '奇幻'))));
+    await tester.pumpAndSettle();
+    GridView grid() => tester.widget<GridView>(find.byType(GridView));
+    expect(grid().childrenDelegate.estimatedChildCount, 45);
+    expect(target.tagRequests.take(3), [('奇幻', 1), ('奇幻', 2), ('奇幻', 3)]);
+    expect(other.tagRequests, isEmpty);
+    await tester.tap(find.byTooltip('下一页'));
+    await tester.pumpAndSettle();
+    expect(find.text('作品 45'), findsOneWidget);
+    tester.view.physicalSize = const Size(1320, 800);
+    await tester.pumpAndSettle();
+    expect(grid().childrenDelegate.estimatedChildCount, 42);
+    expect(find.text('作品 42'), findsOneWidget);
+    await tester.tap(find.byTooltip('下一页'));
+    await tester.pumpAndSettle();
+    expect(grid().childrenDelegate.estimatedChildCount, 11);
+    expect(find.text('第 3 页'), findsOneWidget);
   });
 }

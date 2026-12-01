@@ -86,7 +86,7 @@ List<Novel> parseLkList(Map<String, dynamic> data) {
   ];
 }
 
-bool lkHasMore(Map<String, dynamic> data, int page) {
+bool lkHasMore(Map<String, dynamic> data, int page, {int pageSize = 30}) {
   final p = data['pagination'];
   if (p is Map) {
     final pageCount = _asInt(p['page_count']);
@@ -101,7 +101,9 @@ bool lkHasMore(Map<String, dynamic> data, int page) {
     final flag = info['has_next'] ?? info['hasNext'];
     if (flag != null) return _asBool(flag);
   }
-  return parseLkList(data).length >= 30;
+  final flag = data['has_next'] ?? data['has_more'];
+  if (flag != null) return _asBool(flag);
+  return parseLkList(data).length >= pageSize;
 }
 
 List<NovelVolume> parseLkVolumes(Map<String, dynamic> data) {
@@ -283,16 +285,36 @@ class LknovelSource implements NovelSource {
   }
 
   @override
-  Future<List<Novel>> search(String keyword, {int page = 1}) async {
-    final k = keyword.trim();
-    if (k.isEmpty) return const [];
+  Future<List<Novel>> search(String keyword, {int page = 1}) async =>
+      (await searchPage(keyword, page: page)).items;
+
+  @override
+  Future<NovelList> searchPage(String keyword, {int page = 1}) =>
+      _search(keyword: keyword.trim(), page: page);
+
+  @override
+  Future<NovelList> searchByTag(String tag, {int page = 1}) =>
+      _search(tag: tag.trim(), page: page);
+
+  Future<NovelList> _search(
+      {String keyword = '', String tag = '', required int page}) async {
+    if (keyword.isEmpty && tag.isEmpty) {
+      return NovelList(items: const [], page: page, hasMore: false);
+    }
+    const pageSize = 20;
     final json = await _post('bff/apk-search-result-v1', {
-      'q': k,
-      'page': page,
-      'page_size': 20,
-      'pageSize': 20,
+      'q': keyword,
+      if (tag.isNotEmpty) 'primary_tag': tag,
+      'page': page - 1,
+      'pageSize': pageSize,
+      'sort': 'relevance',
     });
-    return parseLkList(lkData(json));
+    final data = lkData(json);
+    return NovelList(
+      items: parseLkList(data),
+      page: page,
+      hasMore: lkHasMore(data, page, pageSize: pageSize),
+    );
   }
 
   @override

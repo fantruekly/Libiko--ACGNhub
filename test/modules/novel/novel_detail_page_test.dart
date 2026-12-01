@@ -10,6 +10,7 @@ import 'package:libiko/core/storage/database.dart';
 import 'package:libiko/core/theme/app_theme.dart';
 import 'package:libiko/modules/novel/novel_detail_page.dart';
 import 'package:libiko/modules/novel/novel_providers.dart';
+import 'package:libiko/modules/novel/novel_search.dart';
 
 class _HistNotifier extends NovelHistoryNotifier {
   @override
@@ -94,6 +95,39 @@ void main() {
     expect(find.text('이만두'), findsOneWidget);
     expect(find.text('正文'), findsOneWidget);
     expect(find.text('第60話 規則（2）'), findsOneWidget);
+  });
+
+  testWidgets('only a searchable tag opens its owning source', (tester) async {
+    const request = ('linovelib', '奇幻', true, 1);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        novelDetailProvider(('linovelib', '1'))
+            .overrideWith((ref) async => const NovelDetail(
+                  novel: Novel(
+                      id: '1',
+                      title: '原作品',
+                      tags: ['奇幻'],
+                      extra: {'status': '完结'}),
+                  volumes: [],
+                )),
+        novelSearchPageProvider(request).overrideWith((ref) async =>
+            const NovelList(
+                items: [Novel(id: '2', title: '标签结果')],
+                page: 1,
+                hasMore: false)),
+      ],
+      child: const MaterialApp(
+          home: NovelDetailPage(
+              sourceKey: 'linovelib', novelId: '1', title: '原作品')),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('完结'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NovelSearchPage), findsNothing);
+    await tester.tap(find.text('奇幻'));
+    await tester.pumpAndSettle();
+    expect(find.text('奇幻 · 哔哩轻小说'), findsOneWidget);
+    expect(find.text('标签结果'), findsOneWidget);
   });
 
   testWidgets('favorite toggles and continue-reading shows with history',

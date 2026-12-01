@@ -18,6 +18,7 @@ import '../../core/widgets/smooth_route.dart';
 import '../../core/widgets/tag_chip.dart';
 import '../../core/widgets/window_controls.dart';
 import 'novel_providers.dart';
+import 'novel_search.dart';
 import 'novel_reader_page.dart';
 
 EdgeInsets _detailInsets(BuildContext context) {
@@ -185,10 +186,10 @@ class _NovelDetailPageState extends ConsumerState<NovelDetailPage> {
     final compact = MediaQuery.sizeOf(context).width < 560;
     final summary = novel.summary ?? '';
     final status = novel.extra['status']?.toString();
-    final tags = [
+    final tags = {
       if (status != null && status.isNotEmpty) status,
       ...novel.tags,
-    ];
+    }.toList();
     return GlassSurface(
       blur: 0,
       color: cs.surface,
@@ -247,7 +248,18 @@ class _NovelDetailPageState extends ConsumerState<NovelDetailPage> {
                     tags: tags,
                     labelStyle: const TextStyle(
                         fontSize: 12, fontWeight: FontWeight.w600),
-                    chipBuilder: (tag) => TagChip(label: tag),
+                    chipBuilder: (tag) => TagChip(
+                      label: tag,
+                      onTap: tag == status || loading
+                          ? null
+                          : () => Navigator.push(
+                                context,
+                                smoothRoute(NovelSearchPage.byTag(
+                                  tag: tag,
+                                  sourceKey: widget.sourceKey,
+                                )),
+                              ),
+                    ),
                   ),
                 ],
                 if (!loading) ...[

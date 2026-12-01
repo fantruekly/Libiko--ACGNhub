@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/platform.dart';
 import '../../core/widgets/adaptive_grid.dart';
 import '../../core/widgets/empty_state.dart';
+import '../../core/widgets/pager_bar.dart';
 import '../../core/widgets/shimmer_loader.dart';
 import '../../core/widgets/smooth_route.dart';
 import '../../core/widgets/search_toolbar.dart';
@@ -12,15 +14,27 @@ import 'novel_providers.dart';
 
 class NovelSearchPage extends ConsumerStatefulWidget {
   final String? initialKeyword;
-  const NovelSearchPage({super.key, this.initialKeyword});
+  final String? tag;
+  final String? sourceKey;
+
+  const NovelSearchPage({super.key, this.initialKeyword})
+      : tag = null,
+        sourceKey = null;
+
+  const NovelSearchPage.byTag(
+      {super.key, required String this.tag, required String this.sourceKey})
+      : initialKeyword = null;
 
   @override
   ConsumerState<NovelSearchPage> createState() => _NovelSearchPageState();
 }
 
 class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
+  static const _padding = EdgeInsets.fromLTRB(16, 8, 16, 24);
+  static const _titleExtent = 84.0;
   final _ctrl = TextEditingController();
   String _keyword = '';
+  int _anchor = 0;
 
   @override
   void initState() {
@@ -35,7 +49,11 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
   void _search() {
     final k = _ctrl.text.trim();
     if (k.isEmpty) return;
-    setState(() => _keyword = k);
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _keyword = k;
+      _anchor = 0;
+    });
   }
 
   @override
@@ -46,12 +64,35 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
 
   @override
   Widget build(BuildContext context) {
+    final tag = widget.tag;
+    final source = tag == null
+        ? null
+        : ref.watch(novelSourceManagerProvider).byId(widget.sourceKey!);
+    final sources = tag == null
+        ? ref.watch(novelSourcesProvider)
+        : [if (source != null) source];
+    final names = {for (final entry in sources) entry.id: entry.name};
     return Scaffold(
+      appBar: tag == null
+          ? null
+          : AppBar(
+              title: Text(source == null ? tag : '$tag · ${source.name}',
+                  maxLines: 1, overflow: TextOverflow.ellipsis)),
       body: SafeArea(
         child: Column(
           children: [
-            _searchBar(),
-            Expanded(child: _body()),
+            if (tag == null) _searchBar(),
+            Expanded(
+              child: LayoutBuilder(builder: (context, constraints) {
+                final grid = responsivePosterGridDelegate(
+                    context,
+                    constraints.maxWidth - _padding.horizontal,
+                    2 / 3,
+                    _titleExtent,
+                    mobileColumns: isDesktop ? null : mobilePosterColumns);
+                return _body(names, grid);
+              }),
+            ),
           ],
         ),
       ),
@@ -64,88 +105,108 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
         autofocus: widget.initialKeyword == null,
         onSearch: _search,
       );
-  Widget _body() {
-    final cs = Theme.of(context).colorScheme;
-    if (_keyword.isEmpty) {
+  Widget _body(Map<String, String> names,
+      SliverGridDelegateWithFixedCrossAxisCount grid) {
+    final tag = widget.tag;
+    final query = tag ?? _keyword;
+    if (query.isEmpty) {
       return const EmptyState(
           icon: Icons.search_rounded, message: '输入关键词搜索轻小说');
     }
-    final sources = ref.watch(novelSourcesProvider);
+    if (names.isEmpty) {
+      return const EmptyState(
+          icon: Icons.extension_off_rounded, message: '轻小说源不可用');
+    }
+    final size = 48 ~/ grid.crossAxisCount * grid.crossAxisCount;
+    final page = _anchor ~/ size;
+    final start = page * size;
+    final end = start + size;
     final results = <NovelSearchResult>[];
     final seen = <(String, String)>{};
-    var pending = 0;
-    var failed = 0;
-    Object? lastError;
-    for (final source in sources) {
-      final async = ref.watch(novelSearchSourceProvider((source.id, _keyword)));
-      async.when(
-        data: (list) {
-          for (final r in list) {
-            if (r.novel.id.isEmpty || seen.add((r.sourceKey, r.novel.id))) {
-              results.add(r);
+    final failed = <NovelSearchRequest>[];
+    var pending = false;
+    var active = names.keys.toList();
+    for (var sourcePage = 1;
+        active.isNotEmpty && results.length <= end && !pending;
+        sourcePage++) {
+      final next = <String>[];
+      for (final sourceId in active) {
+        final request = (sourceId, query, tag != null, sourcePage);
+        final state = ref.watch(novelSearchPageProvider(request));
+        if (state.isLoading) {
+          pending = true;
+        } else if (state.hasError) {
+          failed.add(request);
+        } else {
+          final data = state.requireValue;
+          final before = results.length;
+          for (final novel in data.items) {
+            if (seen
+                .add((sourceId, novel.id.isEmpty ? novel.title : novel.id))) {
+              results.add(NovelSearchResult(novel: novel, sourceKey: sourceId));
             }
           }
-        },
-        loading: () {
-          pending++;
-        },
-        error: (error, __) {
-          failed++;
-          lastError = error;
-        },
-      );
-    }
-    if (results.isEmpty && pending > 0) {
-      return const ShimmerLoader(
-        crossAxisCount: 6,
-        mobileTitleExtent: 84,
-        itemCount: 12,
-        aspectRatio: 0.58,
-        padding: EdgeInsets.fromLTRB(16, 8, 16, 24),
-      );
-    }
-    if (results.isEmpty) {
-      if (sources.isNotEmpty && failed == sources.length) {
-        return EmptyState(
-          icon: Icons.error_outline_rounded,
-          message: lastError?.toString() ?? '搜索失败',
-          actionLabel: '重试',
-          onAction: () {
-            for (final source in sources) {
-              ref.invalidate(novelSearchSourceProvider((source.id, _keyword)));
-            }
-          },
-        );
+          if (data.hasMore && results.length > before) next.add(sourceId);
+        }
       }
-      return const EmptyState(
-          icon: Icons.search_off_rounded, message: '没有找到轻小说');
+      active = next;
     }
+    void retry() {
+      for (final request in failed) {
+        ref.invalidate(novelSearchPageProvider(request));
+      }
+    }
+
+    final items = results.skip(start).take(size).toList();
+    final Widget content;
+    if (items.isNotEmpty) {
+      content = _grid(items, names, grid, (query, start));
+    } else if (pending) {
+      content = ShimmerLoader(
+        mobileTitleExtent: _titleExtent,
+        itemCount: grid.crossAxisCount * 3,
+        padding: _padding,
+      );
+    } else if (failed.isNotEmpty) {
+      content = EmptyState(
+        icon: Icons.error_outline_rounded,
+        message: tag == null ? '轻小说搜索失败' : '标签搜索失败',
+        actionLabel: '重试',
+        onAction: retry,
+      );
+    } else {
+      content = EmptyState(
+          icon: Icons.search_off_rounded,
+          message: tag == null ? '没有找到轻小说' : '没有找到带「$tag」标签的轻小说');
+    }
+
     return Column(
       children: [
-        SearchResultSummary(count: results.length, pending: pending > 0),
-        if (pending > 0)
-          LinearProgressIndicator(
-            minHeight: 2,
-            color: cs.primary,
-            backgroundColor: cs.outlineVariant,
+        if (pending && items.isNotEmpty)
+          const LinearProgressIndicator(minHeight: 2),
+        Expanded(child: content),
+        if (!pending && items.isNotEmpty && failed.isNotEmpty)
+          TextButton(onPressed: retry, child: const Text('有结果加载失败，重试')),
+        if (page > 0 || items.isNotEmpty)
+          PagerBar(
+            label: '第 ${page + 1} 页',
+            onPrevious:
+                page == 0 ? null : () => setState(() => _anchor = start - size),
+            onNext: !pending && results.length > end
+                ? () => setState(() => _anchor = end)
+                : null,
           ),
-        Expanded(child: _grid(results)),
       ],
     );
   }
 
-  Widget _grid(List<NovelSearchResult> results) {
-    final names = {
-      for (final source in ref.watch(novelSourcesProvider))
-        source.id: source.name
-    };
-    return AdaptiveGridView(
-      responsiveColumns: true,
-      mobileTitleExtent: 84,
+  Widget _grid(List<NovelSearchResult> results, Map<String, String> names,
+      SliverGridDelegateWithFixedCrossAxisCount grid, (String, int) position) {
+    return GridView.builder(
+      key: ValueKey(position),
+      gridDelegate: grid,
       itemCount: results.length,
-      mobileColumns: mobilePosterColumns,
-      desktopAspectRatio: 0.58,
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      padding: _padding,
       itemBuilder: (_, i) {
         final r = results[i];
         return Column(

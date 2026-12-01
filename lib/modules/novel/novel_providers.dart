@@ -81,21 +81,22 @@ class NovelSearchResult {
 /// 单个源搜索的超时时间，避免某个源卡住拖慢整个搜索。
 const Duration novelSearchTimeout = Duration(seconds: 10);
 
-/// 单个轻小说源的搜索结果，按源独立。
-/// 页面可据此按源渐进展示：哪个源先返回就先显示，慢的源不阻塞。
-final novelSearchSourceProvider =
-    FutureProvider.family<List<NovelSearchResult>, (String, String)>(
-        (ref, key) async {
-  final (sourceId, keyword) = key;
-  final k = keyword.trim();
-  if (k.isEmpty) return const [];
+typedef NovelSearchRequest = (
+  String sourceId,
+  String query,
+  bool byTag,
+  int page
+);
+
+final novelSearchPageProvider = FutureProvider.autoDispose
+    .family<NovelList, NovelSearchRequest>((ref, request) {
+  final (sourceId, query, byTag, page) = request;
   final source = ref.watch(novelSourceManagerProvider).byId(sourceId);
-  if (source == null) return const [];
-  final novels = await source.search(k).timeout(novelSearchTimeout);
-  return [
-    for (final novel in novels)
-      NovelSearchResult(novel: novel, sourceKey: sourceId),
-  ];
+  if (source == null) throw StateError('轻小说源不可用');
+  final result = byTag
+      ? source.searchByTag(query, page: page)
+      : source.searchPage(query, page: page);
+  return result.timeout(novelSearchTimeout);
 });
 
 /// 保留所有来源及同名不同作者/版本，只移除同一来源的重复条目。
