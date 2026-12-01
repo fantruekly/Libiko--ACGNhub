@@ -12,7 +12,16 @@ import 'anime_detail_page.dart';
 
 class AnimeSearchPage extends ConsumerStatefulWidget {
   final String? initialKeyword;
-  const AnimeSearchPage({super.key, this.initialKeyword});
+  final String? tag;
+  final String? tagSourceId;
+
+  const AnimeSearchPage({super.key, this.initialKeyword})
+      : tag = null,
+        tagSourceId = null;
+
+  const AnimeSearchPage.byTag(
+      {super.key, required String this.tag, required String this.tagSourceId})
+      : initialKeyword = null;
 
   @override
   ConsumerState<AnimeSearchPage> createState() => _AnimeSearchPageState();
@@ -29,14 +38,17 @@ class _AnimeSearchPageState extends ConsumerState<AnimeSearchPage> {
   @override
   void initState() {
     super.initState();
-    if (widget.initialKeyword != null) {
-      _ctrl.text = widget.initialKeyword!;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _search());
+    _ctrl.text = widget.initialKeyword ?? '';
+    if (widget.initialKeyword != null || widget.tag != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _search();
+      });
     }
   }
 
   Future<void> _search() async {
-    final k = _ctrl.text.trim();
+    final tag = widget.tag;
+    final k = (tag ?? _ctrl.text).trim();
     if (k.isEmpty) return;
     final generation = ++_searchGeneration;
     setState(() {
@@ -45,7 +57,10 @@ class _AnimeSearchPageState extends ConsumerState<AnimeSearchPage> {
       _hasSearched = true;
     });
     try {
-      final results = await ref.read(metadataServiceProvider).search(k);
+      final metadata = ref.read(metadataServiceProvider);
+      final results = tag == null
+          ? await metadata.search(k)
+          : await metadata.searchByTag(k, sourceId: widget.tagSourceId!);
       if (!mounted || generation != _searchGeneration) return;
       setState(() {
         _results = results;
@@ -54,7 +69,7 @@ class _AnimeSearchPageState extends ConsumerState<AnimeSearchPage> {
     } catch (e) {
       if (mounted && generation == _searchGeneration) {
         setState(() {
-          _error = e.toString();
+          _error = tag == null ? e.toString() : '标签结果加载失败，请重试';
           _loading = false;
         });
       }
@@ -69,14 +84,16 @@ class _AnimeSearchPageState extends ConsumerState<AnimeSearchPage> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-
+    final tag = widget.tag;
     return Scaffold(
+      appBar: tag == null
+          ? null
+          : AppBar(title: Text('标签 · $tag', overflow: TextOverflow.ellipsis)),
       body: SafeArea(
         child: Column(
           children: [
-            _searchBar(),
-            Expanded(child: _body(cs)),
+            if (tag == null) _searchBar(),
+            Expanded(child: _body()),
           ],
         ),
       ),
@@ -89,8 +106,11 @@ class _AnimeSearchPageState extends ConsumerState<AnimeSearchPage> {
         autofocus: widget.initialKeyword == null,
         onSearch: _search,
       );
-  Widget _body(ColorScheme cs) {
-    if (_loading) return const ShimmerLoader(mobileTitleExtent: 44);
+  Widget _body() {
+    final tag = widget.tag;
+    if (_loading || (tag != null && !_hasSearched)) {
+      return const ShimmerLoader(mobileTitleExtent: 44);
+    }
     if (_error != null) {
       return EmptyState(
           icon: Icons.error_outline_rounded,
@@ -104,7 +124,9 @@ class _AnimeSearchPageState extends ConsumerState<AnimeSearchPage> {
     if (_hasSearched && _results.isEmpty) {
       return EmptyState(
           icon: Icons.search_off_rounded,
-          message: '未找到「${_ctrl.text}」相关动漫，换个关键词试试');
+          message: tag == null
+              ? '未找到「${_ctrl.text}」相关动漫，换个关键词试试'
+              : '没有找到带「$tag」标签的动漫');
     }
 
     return Column(children: [

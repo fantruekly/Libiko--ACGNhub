@@ -34,6 +34,7 @@ import '../../core/video/video_source.dart';
 import '../../core/video/video_sources.dart';
 import '../../core/video/webview_scraper.dart';
 import 'anime_providers.dart';
+import 'anime_search.dart';
 import 'resolve_dialog.dart';
 import 'video_player_page.dart';
 
@@ -210,9 +211,9 @@ class _AnimeDetailPageState extends ConsumerState<AnimeDetailPage> {
           SliverToBoxAdapter(child: compactInfo),
           _playSection(w, cs),
           _summarySection(w.summary, cs, compact: true),
-          if (w.tags.isNotEmpty) _tagsRow(w.tags, cs),
+          if (w.tags.isNotEmpty) _tagsRow(w, cs),
         ] else ...[
-          if (w.tags.isNotEmpty) _tagsRow(w.tags, cs),
+          if (w.tags.isNotEmpty) _tagsRow(w, cs),
           _summarySection(w.summary, cs),
           _playSection(w, cs),
         ],
@@ -590,31 +591,35 @@ class _AnimeDetailPageState extends ConsumerState<AnimeDetailPage> {
     );
   }
 
-  Widget _tagsRow(List<String> tags, ColorScheme cs) {
+  Widget _tagsRow(Work work, ColorScheme cs) {
     return SliverToBoxAdapter(
       child: Padding(
         padding: _detailInsets(context, top: 12, bottom: 12),
         child: Wrap(
           spacing: 8,
           runSpacing: 8,
-          children: tags
-              .map((t) => Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: cs.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: cs.outlineVariant, width: 0.5),
-                    ),
-                    child: Text(
-                      t,
+          children: [
+            for (final tag in work.tags.map((tag) => tag.trim()).toSet())
+              if (tag.isNotEmpty)
+                ActionChip(
+                  label: Text(tag,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                           fontSize: 12.5,
                           color: cs.onSurfaceVariant,
-                          fontWeight: FontWeight.w500),
-                    ),
-                  ))
-              .toList(),
+                          fontWeight: FontWeight.w500)),
+                  backgroundColor: cs.surfaceContainerHighest,
+                  side: BorderSide(color: cs.outlineVariant, width: 0.5),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                  onPressed: () => Navigator.push(
+                    context,
+                    smoothRoute(AnimeSearchPage.byTag(
+                        tag: tag, tagSourceId: work.sourceId)),
+                  ),
+                ),
+          ],
         ),
       ),
     );

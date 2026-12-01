@@ -40,6 +40,27 @@ class _DelayedProvider extends _FailingProvider {
   Future<Work> detail(Work work) => gate.future;
 }
 
+class _TagProvider extends _FailingProvider implements AnimeTagSearchProvider {
+  final tags = <String>[];
+
+  @override
+  String get id => 'anilist';
+
+  @override
+  Future<List<Work>> searchByTag(String tag, {int page = 1}) async {
+    tags.add(tag);
+    return const [
+      Work(
+        id: 'tag-result',
+        sourceId: 'anilist',
+        sourceName: 'AniList',
+        type: WorkType.anime,
+        title: '同标签的动漫',
+      ),
+    ];
+  }
+}
+
 MetadataService _offlineService() => MetadataService(
       anilist: _FailingProvider(),
       jikan: _FailingProvider(),
@@ -341,6 +362,44 @@ void main() {
     expect(detail.resumeRecord!.lineId, 'a');
     expect(detail.resumeRecord!.episodeKey, 'episode:2');
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('tapping a detail tag searches its own catalog', (tester) async {
+    final provider = _TagProvider();
+    final service = MetadataService(
+      bangumi: _FailingProvider(),
+      anilist: provider,
+      jikan: _FailingProvider(),
+      intervals: const {},
+    );
+    const work = Work(
+      id: 'tag-origin',
+      sourceId: 'anilist',
+      sourceName: 'AniList',
+      type: WorkType.anime,
+      title: '标签来源作品',
+      tags: ['Science Fiction'],
+    );
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        metadataServiceProvider.overrideWithValue(service),
+        videoSourcesProvider.overrideWith((ref) async => []),
+      ],
+      child: const MaterialApp(home: AnimeDetailPage(work: work)),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(ActionChip, 'Science Fiction'));
+    await tester.pumpAndSettle();
+
+    expect(provider.tags, ['Science Fiction']);
+    expect(find.text('标签 · Science Fiction'), findsOneWidget);
+    expect(find.text('同标签的动漫'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ActionChip, 'Science Fiction'), findsOneWidget);
   });
 
   testWidgets('shows summary and rating when present', (tester) async {

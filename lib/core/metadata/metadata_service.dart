@@ -97,6 +97,35 @@ class MetadataService {
     }
   }
 
+  Future<List<Work>> searchByTag(String tag,
+      {required String sourceId, int page = 1}) async {
+    final label = tag.trim();
+    if (label.isEmpty) return const [];
+    // A genre or user tag belongs to the catalog that supplied it.
+    final provider = switch (sourceId) {
+      'anilist' => anilist,
+      'jikan' => jikan,
+      _ => bangumi,
+    };
+    if (provider is! AnimeTagSearchProvider) {
+      throw StateError('Tag search is unavailable for ${provider.id}');
+    }
+    final key = 'animeTag:${provider.id}:$page:$label';
+    try {
+      final works = await _run(
+        key,
+        (_) => provider.searchByTag(label, page: page),
+        providers: [provider],
+      );
+      _persistList(key, works);
+      return works;
+    } catch (_) {
+      final cached = await _readList(key);
+      if (cached != null) return cached;
+      rethrow;
+    }
+  }
+
   Future<Work> detail(Work work) async {
     final key = 'detail:${work.anilistId ?? work.malId ?? work.id}';
     try {
@@ -131,17 +160,19 @@ class MetadataService {
     }
   }
 
-  Future<T> _run<T>(String key, Future<T> Function(MetadataProvider) op) async {
+  Future<T> _run<T>(String key, Future<T> Function(MetadataProvider) op,
+      {List<MetadataProvider>? providers}) async {
     final cached = _cache[key];
     if (cached != null && _now().difference(cached.at) < _cacheTtl) {
       return cached.value as T;
     }
 
-    var order = _providers.where((p) {
+    final candidates = providers ?? _providers;
+    var order = candidates.where((p) {
       final until = _disabledUntil[p.id];
       return until == null || !_now().isBefore(until);
     }).toList();
-    if (order.isEmpty) order = List.of(_providers);
+    if (order.isEmpty) order = candidates;
 
     Object? lastError;
     for (final provider in order) {
