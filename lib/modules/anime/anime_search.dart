@@ -196,20 +196,16 @@ class _AnimeSearchPageState extends ConsumerState<AnimeSearchPage> {
               : '没有找到带「$tag」标签的动漫');
     }
 
-    return Column(children: [
-      SearchResultSummary(count: _results.length),
-      Expanded(
-          child: tag != null
-              ? _tagResults()
-              : AdaptiveGridView(
-                  responsiveColumns: true,
-                  itemCount: _results.length,
-                  mobileColumns: mobilePosterColumns,
-                  desktopColumns: 5,
-                  padding: const EdgeInsets.all(16),
-                  itemBuilder: _resultCard,
-                )),
-    ]);
+    return tag != null
+        ? _tagResults()
+        : AdaptiveGridView(
+            responsiveColumns: true,
+            itemCount: _results.length,
+            mobileColumns: mobilePosterColumns,
+            desktopColumns: 5,
+            padding: const EdgeInsets.all(16),
+            itemBuilder: _resultCard,
+          );
   }
 
   Widget _tagResults() => CustomScrollView(

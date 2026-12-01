@@ -7,6 +7,8 @@ import 'package:libiko/core/metadata/metadata_provider.dart';
 import 'package:libiko/core/metadata/metadata_service.dart';
 import 'package:libiko/core/models/work.dart';
 import 'package:libiko/core/theme/app_theme.dart';
+import 'package:libiko/core/widgets/adaptive_grid.dart';
+import 'package:libiko/core/widgets/search_toolbar.dart';
 import 'package:libiko/modules/anime/anime_providers.dart';
 import 'package:libiko/modules/anime/anime_search.dart';
 
@@ -63,13 +65,16 @@ void main() {
     ));
     await tester.pumpAndSettle();
     expect(service.pages, [1]);
-    expect(find.text('20 个结果'), findsOneWidget);
+    final grid = find.byType(SliverAdaptiveGrid);
+    expect(tester.widget<SliverAdaptiveGrid>(grid).itemCount, 20);
+    expect(find.byType(SearchResultSummary), findsNothing);
 
     final scrollView = find.byType(CustomScrollView);
     await tester.drag(scrollView, const Offset(0, -4000));
     await tester.pumpAndSettle();
     expect(service.pages, [1, 2]);
-    expect(find.text('21 个结果'), findsOneWidget);
+    expect(tester.widget<SliverAdaptiveGrid>(grid).itemCount, 21);
+    expect(find.byType(SearchResultSummary), findsNothing);
 
     await tester.drag(scrollView, const Offset(0, -1500));
     await tester.pumpAndSettle();
@@ -109,7 +114,7 @@ void main() {
       await tester.pump();
       service.requests['旧关键词']!.complete([_work('足够长的搜索结果用于验证标题换行')]);
       await tester.pumpAndSettle();
-      expect(find.text('1 个结果'), findsOneWidget);
+      expect(find.byType(SearchResultSummary), findsNothing);
       expect(tester.takeException(), isNull);
       await tester.tap(find.byTooltip('清空输入'));
       await tester.pumpAndSettle();
