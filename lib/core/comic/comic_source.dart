@@ -302,7 +302,9 @@ globalThis.__libiko_registerSource = function (key) {
     return {
       name: s.name, key: s.key, version: s.version, url: s.url,
       description: s.description,
-      search: !!s.search, explore: !!s.explore,
+      search: typeof s.search?.load === 'function' ||
+        typeof s.search?.loadNext === 'function',
+      explore: !!s.explore,
       requireLogin: !!s.requireLogin,
       loadInfo: !!(s.comic && s.comic.loadInfo),
       loadEp: !!(s.comic && s.comic.loadEp),
@@ -611,7 +613,14 @@ class ComicSourceManager {
     final result = await _engine.evaluate('''
       (async () => {
         const s = await globalThis.__libiko_instance(${jsonEncode(source.key)});
-        return s.search.load(${jsonEncode(keyword)}, {}, $page);
+        const keyword = ${jsonEncode(keyword)};
+        if (typeof s.search?.load === 'function') {
+          return s.search.load(keyword, {}, $page);
+        }
+        if ($page === 1 && typeof s.search?.loadNext === 'function') {
+          return s.search.loadNext(keyword, [], null);
+        }
+        return { comics: [] };
       })()
     ''');
     return parseExploreResult(result).comics;
