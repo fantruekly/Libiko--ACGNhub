@@ -97,10 +97,10 @@ class MetadataService {
     }
   }
 
-  Future<List<Work>> searchByTag(String tag,
+  Future<AnimeTagPage> searchByTag(String tag,
       {required String sourceId, int page = 1}) async {
     final label = tag.trim();
-    if (label.isEmpty) return const [];
+    if (label.isEmpty) return const AnimeTagPage([], hasNextPage: false);
     // A genre or user tag belongs to the catalog that supplied it.
     final provider = switch (sourceId) {
       'anilist' => anilist,
@@ -112,16 +112,35 @@ class MetadataService {
     }
     final key = 'animeTag:${provider.id}:$page:$label';
     try {
-      final works = await _run(
+      final result = await _run(
         key,
         (_) => provider.searchByTag(label, page: page),
         providers: [provider],
       );
-      _persistList(key, works);
-      return works;
+      _persist(
+          key,
+          jsonEncode({
+            'works': result.works.map((work) => work.toJson()).toList(),
+            'hasNextPage': result.hasNextPage,
+          }));
+      return result;
     } catch (_) {
-      final cached = await _readList(key);
-      if (cached != null) return cached;
+      final raw = await _readRaw(key);
+      if (raw != null) {
+        try {
+          final cached = jsonDecode(raw);
+          final entries = cached is List ? cached : cached['works'] as List;
+          final works = entries
+              .map((entry) => Work.fromJson(entry as Map<String, dynamic>))
+              .toList();
+          return AnimeTagPage(works,
+              hasNextPage: cached is List
+                  ? works.isNotEmpty
+                  : cached['hasNextPage'] == true);
+        } catch (_) {
+          // A damaged cache must not hide the network failure.
+        }
+      }
       rethrow;
     }
   }

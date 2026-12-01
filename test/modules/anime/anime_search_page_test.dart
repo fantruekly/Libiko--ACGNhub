@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:libiko/core/metadata/metadata_provider.dart';
 import 'package:libiko/core/metadata/metadata_service.dart';
 import 'package:libiko/core/models/work.dart';
 import 'package:libiko/core/theme/app_theme.dart';
@@ -23,6 +24,22 @@ class _SearchService extends MetadataService {
       requests.putIfAbsent(keyword, Completer<List<Work>>.new).future;
 }
 
+class _TagSearchService extends MetadataService {
+  final pages = <int>[];
+
+  @override
+  Future<AnimeTagPage> searchByTag(String tag,
+      {required String sourceId, int page = 1}) async {
+    pages.add(page);
+    return switch (page) {
+      1 => AnimeTagPage([for (var i = 1; i <= 20; i++) _work('番剧 $i')],
+          hasNextPage: true),
+      2 => AnimeTagPage([_work('番剧 20'), _work('番剧 21')], hasNextPage: false),
+      _ => throw StateError('Unexpected page $page'),
+    };
+  }
+}
+
 Widget _app(_SearchService service, {ThemeData? theme, double scale = 1}) =>
     ProviderScope(
       overrides: [metadataServiceProvider.overrideWithValue(service)],
@@ -36,6 +53,31 @@ Widget _app(_SearchService service, {ThemeData? theme, double scale = 1}) =>
     );
 
 void main() {
+  testWidgets('scrolling appends the next tag page and stops at the end',
+      (tester) async {
+    final service = _TagSearchService();
+    await tester.pumpWidget(ProviderScope(
+      overrides: [metadataServiceProvider.overrideWithValue(service)],
+      child: const MaterialApp(
+          home: AnimeSearchPage.byTag(tag: '科幻', tagSourceId: 'bangumi')),
+    ));
+    await tester.pumpAndSettle();
+    expect(service.pages, [1]);
+    expect(find.text('20 个结果'), findsOneWidget);
+
+    final scrollView = find.byType(CustomScrollView);
+    await tester.drag(scrollView, const Offset(0, -4000));
+    await tester.pumpAndSettle();
+    expect(service.pages, [1, 2]);
+    expect(find.text('21 个结果'), findsOneWidget);
+
+    await tester.drag(scrollView, const Offset(0, -1500));
+    await tester.pumpAndSettle();
+    expect(find.text('番剧 21'), findsOneWidget);
+    expect(find.text('已显示全部结果'), findsOneWidget);
+    expect(service.pages, [1, 2]);
+  });
+
   testWidgets('a late older search cannot replace the latest results',
       (tester) async {
     final service = _SearchService();

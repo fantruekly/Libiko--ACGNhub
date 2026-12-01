@@ -105,9 +105,10 @@ class AniListProvider implements AnimeTagSearchProvider {
   }
 
   @override
-  Future<List<Work>> searchByTag(String tag, {int page = 1}) async {
+  Future<AnimeTagPage> searchByTag(String tag, {int page = 1}) async {
     final data = await _post(
       'query(\$page:Int,\$perPage:Int,\$genres:[String]){Page(page:\$page,perPage:\$perPage){'
+      'pageInfo{hasNextPage}'
       'media(type:ANIME,genre_in:\$genres,sort:POPULARITY_DESC,isAdult:false){$_media}}}',
       {
         'page': page,
@@ -115,7 +116,8 @@ class AniListProvider implements AnimeTagSearchProvider {
         'genres': [tag]
       },
     );
-    return parsePage(data);
+    return AnimeTagPage(parsePage(data),
+        hasNextPage: data['Page']['pageInfo']['hasNextPage'] == true);
   }
 
   @override

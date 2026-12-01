@@ -29,15 +29,21 @@ class AnimeSearchPage extends ConsumerStatefulWidget {
 
 class _AnimeSearchPageState extends ConsumerState<AnimeSearchPage> {
   final _ctrl = TextEditingController();
+  final _tagScroll = ScrollController();
   List<Work> _results = [];
   bool _loading = false;
   String? _error;
   bool _hasSearched = false;
   int _searchGeneration = 0;
+  int _tagPage = 1;
+  bool _hasMoreTags = false;
+  bool _loadingMoreTags = false;
+  bool _tagPageFailed = false;
 
   @override
   void initState() {
     super.initState();
+    if (widget.tag != null) _tagScroll.addListener(_maybeLoadMoreTags);
     _ctrl.text = widget.initialKeyword ?? '';
     if (widget.initialKeyword != null || widget.tag != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -55,17 +61,24 @@ class _AnimeSearchPageState extends ConsumerState<AnimeSearchPage> {
       _loading = true;
       _error = null;
       _hasSearched = true;
+      _tagPage = 1;
+      _hasMoreTags = false;
+      _loadingMoreTags = false;
+      _tagPageFailed = false;
     });
     try {
       final metadata = ref.read(metadataServiceProvider);
-      final results = tag == null
-          ? await metadata.search(k)
+      final tagPage = tag == null
+          ? null
           : await metadata.searchByTag(k, sourceId: widget.tagSourceId!);
+      final results = tagPage?.works ?? await metadata.search(k);
       if (!mounted || generation != _searchGeneration) return;
       setState(() {
         _results = results;
+        _hasMoreTags = tagPage?.hasNextPage ?? false;
         _loading = false;
       });
+      _checkTagScrollAfterLayout();
     } catch (e) {
       if (mounted && generation == _searchGeneration) {
         setState(() {
@@ -76,9 +89,63 @@ class _AnimeSearchPageState extends ConsumerState<AnimeSearchPage> {
     }
   }
 
+  void _checkTagScrollAfterLayout() {
+    if (widget.tag != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _maybeLoadMoreTags();
+      });
+    }
+  }
+
+  void _maybeLoadMoreTags() {
+    if (!_tagPageFailed &&
+        _tagScroll.hasClients &&
+        _tagScroll.position.hasContentDimensions &&
+        _tagScroll.position.extentAfter < 350) {
+      _loadMoreTags();
+    }
+  }
+
+  Future<void> _loadMoreTags() async {
+    if (_loading || !_hasMoreTags || _loadingMoreTags) return;
+    final generation = _searchGeneration;
+    final next = _tagPage + 1;
+    setState(() {
+      _loadingMoreTags = true;
+      _tagPageFailed = false;
+    });
+    try {
+      final result = await ref.read(metadataServiceProvider).searchByTag(
+          widget.tag!.trim(),
+          sourceId: widget.tagSourceId!,
+          page: next);
+      if (!mounted || generation != _searchGeneration) return;
+      final identities = {
+        for (final work in _results) (work.sourceId, work.id),
+      };
+      final newWorks = result.works
+          .where((work) => identities.add((work.sourceId, work.id)))
+          .toList();
+      setState(() {
+        _results = [..._results, ...newWorks];
+        _tagPage = next;
+        _hasMoreTags = result.hasNextPage;
+        _loadingMoreTags = false;
+      });
+      _checkTagScrollAfterLayout();
+    } catch (_) {
+      if (!mounted || generation != _searchGeneration) return;
+      setState(() {
+        _loadingMoreTags = false;
+        _tagPageFailed = true;
+      });
+    }
+  }
+
   @override
   void dispose() {
     _ctrl.dispose();
+    _tagScroll.dispose();
     super.dispose();
   }
 
@@ -132,18 +199,55 @@ class _AnimeSearchPageState extends ConsumerState<AnimeSearchPage> {
     return Column(children: [
       SearchResultSummary(count: _results.length),
       Expanded(
-          child: AdaptiveGridView(
-        responsiveColumns: true,
-        itemCount: _results.length,
-        mobileColumns: mobilePosterColumns,
-        desktopColumns: 5,
-        padding: const EdgeInsets.all(16),
-        itemBuilder: (context, index) => WorkCard(
-          work: _results[index],
-          onTap: () => Navigator.push(
-              context, smoothRoute(AnimeDetailPage(work: _results[index]))),
-        ),
-      )),
+          child: tag != null
+              ? _tagResults()
+              : AdaptiveGridView(
+                  responsiveColumns: true,
+                  itemCount: _results.length,
+                  mobileColumns: mobilePosterColumns,
+                  desktopColumns: 5,
+                  padding: const EdgeInsets.all(16),
+                  itemBuilder: _resultCard,
+                )),
     ]);
+  }
+
+  Widget _tagResults() => CustomScrollView(
+        controller: _tagScroll,
+        slivers: [
+          SliverAdaptiveGrid(
+            responsiveColumns: true,
+            itemCount: _results.length,
+            mobileColumns: mobilePosterColumns,
+            mobileTitleExtent: 44,
+            padding: const EdgeInsets.all(16),
+            itemBuilder: _resultCard,
+          ),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 24),
+              child: Center(
+                child: _tagPageFailed
+                    ? TextButton(
+                        onPressed: _loadMoreTags,
+                        child: const Text('加载下一页失败，点此重试'))
+                    : _loadingMoreTags
+                        ? const CircularProgressIndicator()
+                        : !_hasMoreTags
+                            ? const Text('已显示全部结果')
+                            : const SizedBox.shrink(),
+              ),
+            ),
+          ),
+        ],
+      );
+
+  Widget _resultCard(BuildContext context, int index) {
+    final work = _results[index];
+    return WorkCard(
+      work: work,
+      onTap: () =>
+          Navigator.push(context, smoothRoute(AnimeDetailPage(work: work))),
+    );
   }
 }

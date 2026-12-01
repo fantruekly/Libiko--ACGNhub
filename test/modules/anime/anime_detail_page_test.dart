@@ -47,9 +47,9 @@ class _TagProvider extends _FailingProvider implements AnimeTagSearchProvider {
   String get id => 'anilist';
 
   @override
-  Future<List<Work>> searchByTag(String tag, {int page = 1}) async {
+  Future<AnimeTagPage> searchByTag(String tag, {int page = 1}) async {
     tags.add(tag);
-    return const [
+    return const AnimeTagPage([
       Work(
         id: 'tag-result',
         sourceId: 'anilist',
@@ -57,7 +57,7 @@ class _TagProvider extends _FailingProvider implements AnimeTagSearchProvider {
         type: WorkType.anime,
         title: '同标签的动漫',
       ),
-    ];
+    ], hasNextPage: false);
   }
 }
 

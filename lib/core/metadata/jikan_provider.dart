@@ -58,7 +58,7 @@ class JikanProvider implements AnimeTagSearchProvider {
   }
 
   @override
-  Future<List<Work>> searchByTag(String tag, {int page = 1}) async {
+  Future<AnimeTagPage> searchByTag(String tag, {int page = 1}) async {
     if (_genres == null) {
       final res = await _dio.get('/genres/anime', queryParameters: {
         'filter': 'genres',
@@ -71,7 +71,7 @@ class JikanProvider implements AnimeTagSearchProvider {
       };
     }
     final genre = _genres![tag.toLowerCase()];
-    if (genre == null) return const [];
+    if (genre == null) return const AnimeTagPage([], hasNextPage: false);
     final res = await _dio.get('/anime', queryParameters: {
       'genres': genre,
       'sfw': true,
@@ -80,7 +80,9 @@ class JikanProvider implements AnimeTagSearchProvider {
       'limit': perPage,
       'page': page,
     });
-    return parseList(res.data);
+    final body = res.data as Map<String, dynamic>;
+    return AnimeTagPage(parseList(body),
+        hasNextPage: body['pagination']?['has_next_page'] == true);
   }
 
   @override

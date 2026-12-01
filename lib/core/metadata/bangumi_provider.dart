@@ -69,11 +69,12 @@ class BangumiProvider implements AnimeTagSearchProvider {
   }
 
   @override
-  Future<List<Work>> searchByTag(String tag, {int page = 1}) async {
-    const limit = 25;
+  Future<AnimeTagPage> searchByTag(String tag, {int page = 1}) async {
+    const limit = 20;
+    final offset = (page - 1) * limit;
     final res = await _dio.post(
       '/v0/search/subjects',
-      queryParameters: {'limit': limit, 'offset': (page - 1) * limit},
+      queryParameters: {'limit': limit, 'offset': offset},
       data: {
         'keyword': '',
         'sort': 'heat',
@@ -84,7 +85,11 @@ class BangumiProvider implements AnimeTagSearchProvider {
         },
       },
     );
-    return parseSearch(res.data);
+    final body = res.data as Map<String, dynamic>;
+    final count = (body['data'] as List).length;
+    final total = body['total'];
+    return AnimeTagPage(parseSearch(body),
+        hasNextPage: total is num ? offset + count < total : count == limit);
   }
 
   @override
