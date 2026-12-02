@@ -11,6 +11,7 @@ import '../../core/widgets/adaptive_grid.dart';
 import '../../core/widgets/content_panel.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/hover_poster_card.dart';
+import '../../core/widgets/load_failure.dart';
 import '../../core/widgets/chip_bar.dart';
 import '../../core/widgets/chip_nav.dart';
 import '../../core/widgets/pager_bar.dart';
@@ -20,7 +21,7 @@ import '../../core/widgets/shimmer_loader.dart';
 import '../../core/widgets/slide_switcher.dart';
 import '../../core/widgets/smooth_route.dart';
 import '../../core/widgets/tab_strip.dart';
-import 'comic_account_dialog.dart';
+import 'comic_load_failure.dart';
 import 'comic_detail_page.dart';
 import 'comic_providers.dart';
 import 'comic_reader_page.dart';
@@ -97,11 +98,9 @@ class _DiscoverTabState extends ConsumerState<_DiscoverTab>
 
     return sourcesAsync.when(
       loading: _comicGridPlaceholder,
-      error: (_, __) => EmptyState(
-        icon: Icons.cloud_off_rounded,
-        message: '加载失败',
-        actionLabel: '重试',
-        onAction: () => ref.invalidate(allComicSourcesProvider),
+      error: (error, _) => LoadFailure(
+        error: error,
+        onRetry: () => ref.invalidate(allComicSourcesProvider),
       ),
       data: (sources) {
         if (sources.isEmpty) {
@@ -265,33 +264,12 @@ class _DiscoverTabState extends ConsumerState<_DiscoverTab>
             index: sourceIndex * 1000000 + section * 10000 + part * 100 + _page,
             child: async.when(
               loading: _comicGridPlaceholder,
-              error: (_, __) {
+              error: (error, _) {
                 _lastPage = null;
-                final needsLogin = source.requireLogin;
-                final logged = !needsLogin ||
-                    (ref.watch(comicLoginProvider(source.key)).valueOrNull ??
-                        false);
-                if (needsLogin && !logged) {
-                  return EmptyState(
-                    icon: Icons.lock_outline_rounded,
-                    message: '该源需要登录',
-                    actionLabel: '去登录',
-                    onAction: () async {
-                      await showDialog<void>(
-                        context: context,
-                        builder: (_) => ComicAccountDialog(source: source),
-                      );
-                      ref.invalidate(comicLoginProvider(source.key));
-                      ref.invalidate(comicExploreProvider(
-                          (source.key, section, part, _page)));
-                    },
-                  );
-                }
-                return EmptyState(
-                  icon: Icons.cloud_off_rounded,
-                  message: '加载失败',
-                  actionLabel: '重试',
-                  onAction: () {
+                return ComicLoadFailure(
+                  source: source,
+                  error: error,
+                  onRetry: () {
                     clearExploreCache(source.key, section);
                     ref.invalidate(comicSourcePageProvider);
                     ref.invalidate(

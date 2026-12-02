@@ -289,9 +289,10 @@ class ComicSearchResult {
 
 typedef ComicSearchQuery = ({String keyword, String? sourceKey, ComicTag? tag});
 typedef ComicSearchWindow = ({ComicSearchQuery query, int start, int size});
+typedef ComicSearchFailure = ({ComicSource source, Object error});
 typedef ComicSearchPageData = ({
   List<ComicSearchResult> results,
-  List<ComicSource> failedSources,
+  List<ComicSearchFailure> failedSources,
   bool hasNext,
 });
 
@@ -367,24 +368,25 @@ class _ComicSearchSession {
   Future<ComicSearchPageData> page(
       Iterable<ComicSource> sources, int start, int size) async {
     final results = <ComicSearchResult>[];
-    final failed = <ComicSource>[];
+    final failed = <ComicSearchFailure>[];
     final seen = <(String, String)>{};
     var active = {for (final source in sources) source: null as String?};
     final end = start + size;
     for (var page = 1; active.isNotEmpty && results.length <= end; page++) {
       final batches = await Future.wait([
         for (final entry in active.entries)
-          _fetch(entry.key, page, entry.value).then(
-            (data) => (source: entry.key, data: data as ExplorePage?),
-            onError: (Object _, StackTrace __) =>
-                (source: entry.key, data: null as ExplorePage?),
+          _fetch(entry.key, page, entry.value)
+              .then<({ComicSource source, ExplorePage? data, Object? error})>(
+            (data) => (source: entry.key, data: data, error: null),
+            onError: (Object error, StackTrace _) =>
+                (source: entry.key, data: null, error: error),
           ),
       ]);
       final next = <ComicSource, String?>{};
       for (final batch in batches) {
         final data = batch.data;
         if (data == null) {
-          failed.add(batch.source);
+          failed.add((source: batch.source, error: batch.error!));
           continue;
         }
         final unique = data.comics

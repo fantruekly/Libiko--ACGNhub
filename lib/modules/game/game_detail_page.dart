@@ -8,7 +8,8 @@ import '../../core/game/models.dart';
 import '../../core/platform.dart';
 import '../../core/services/cache_manager.dart';
 import '../../core/widgets/desktop_drag_area.dart';
-import '../../core/widgets/empty_state.dart';
+import '../../core/widgets/load_failure.dart';
+import '../../core/widgets/slow_load_notice.dart';
 import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/smooth_route.dart';
 import '../../core/widgets/tag_chip.dart';
@@ -47,12 +48,10 @@ class GameDetailPage extends ConsumerWidget {
           _header(context),
           Expanded(
             child: async.when(
-              loading: () => _loading(context, cs),
-              error: (_, __) => EmptyState(
-                icon: Icons.cloud_off_rounded,
-                message: '加载失败',
-                actionLabel: '重试',
-                onAction: () => ref.invalidate(gameDetailProvider(key)),
+              loading: () => SlowLoadNotice(child: _loading(context, cs)),
+              error: (error, _) => LoadFailure(
+                error: error,
+                onRetry: () => ref.invalidate(gameDetailProvider(key)),
               ),
               data: (detail) => _content(context, detail),
             ),

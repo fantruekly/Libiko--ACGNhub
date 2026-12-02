@@ -78,9 +78,6 @@ class NovelSearchResult {
   const NovelSearchResult({required this.novel, required this.sourceKey});
 }
 
-/// 单个源搜索的超时时间，避免某个源卡住拖慢整个搜索。
-const Duration novelSearchTimeout = Duration(seconds: 10);
-
 typedef NovelSearchRequest = (
   String sourceId,
   String query,
@@ -93,10 +90,9 @@ final novelSearchPageProvider = FutureProvider.autoDispose
   final (sourceId, query, byTag, page) = request;
   final source = ref.watch(novelSourceManagerProvider).byId(sourceId);
   if (source == null) throw StateError('轻小说源不可用');
-  final result = byTag
+  return byTag
       ? source.searchByTag(query, page: page)
       : source.searchPage(query, page: page);
-  return result.timeout(novelSearchTimeout);
 });
 
 /// 保留所有来源及同名不同作者/版本，只移除同一来源的重复条目。
@@ -109,7 +105,7 @@ final novelSearchProvider =
   if (sources.isEmpty) return const [];
   final perSource = await Future.wait(sources.map((source) async {
     try {
-      final novels = await source.search(k).timeout(novelSearchTimeout);
+      final novels = await source.search(k);
       return (source.id, novels, null);
     } catch (e) {
       return (source.id, const <Novel>[], e);

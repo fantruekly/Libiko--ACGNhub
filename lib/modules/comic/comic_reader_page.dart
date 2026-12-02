@@ -15,6 +15,8 @@ import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/reader_progress_bar.dart';
 import '../../core/widgets/window_controls.dart';
 import 'comic_providers.dart';
+import 'comic_load_failure.dart';
+import '../../core/widgets/slow_load_notice.dart';
 
 class ComicReaderPage extends ConsumerStatefulWidget {
   final String sourceKey;
@@ -116,12 +118,15 @@ class _ComicReaderPageState extends ConsumerState<ComicReaderPage>
         children: [
           Positioned.fill(
             child: epAsync.when(
-              loading: () => Center(
-                  child: CircularProgressIndicator(color: cs.onSurfaceVariant)),
-              error: (_, __) => GestureDetector(
+              loading: () => SlowLoadNotice(
+                child: Center(
+                    child:
+                        CircularProgressIndicator(color: cs.onSurfaceVariant)),
+              ),
+              error: (error, _) => GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: _toggleChrome,
-                child: _chapterError(),
+                child: _chapterError(error),
               ),
               data: (ep) => settings.mode == ComicReaderMode.pageHorizontal
                   ? _horizontal(ep, details)
@@ -889,29 +894,14 @@ class _ComicReaderPageState extends ConsumerState<ComicReaderPage>
     }
   }
 
-  Widget _chapterError() {
-    final cs = Theme.of(context).colorScheme;
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.error_outline_rounded,
-              color: cs.onSurfaceVariant, size: 40),
-          const SizedBox(height: 12),
-          Text('章节加载失败', style: TextStyle(color: cs.onSurface)),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: () => ref.invalidate(comicEpProvider(
-                  (widget.sourceKey, widget.comicId, _chapterId))),
-              child: const Text('重试'),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _chapterError(Object error) => ComicLoadFailure(
+        source:
+            ref.watch(comicSourceByKeyProvider(widget.sourceKey)).valueOrNull,
+        error: error,
+        fallbackMessage: '章节加载失败',
+        onRetry: () => ref.invalidate(
+            comicEpProvider((widget.sourceKey, widget.comicId, _chapterId))),
+      );
 }
 
 class _ReaderImage extends ConsumerStatefulWidget {

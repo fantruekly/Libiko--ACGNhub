@@ -84,6 +84,9 @@ class MetadataService {
     }
   }
 
+  Future<List<Work>?> readCachedFeed(AnimeFeed feed) =>
+      _readList('feed:${feed.name}:1');
+
   Future<List<Work>> search(String keyword, {int page = 1}) async {
     final key = 'search:$keyword:$page';
     try {
@@ -210,7 +213,8 @@ class MetadataService {
         }
       }
     }
-    throw Exception('All metadata providers failed: $lastError');
+    if (lastError != null) throw lastError;
+    throw StateError('No metadata provider available');
   }
 
   Future<T> _withRetry<T>(Future<T> Function() op) async {

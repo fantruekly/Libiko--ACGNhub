@@ -46,8 +46,6 @@ class GameSearchResult {
   const GameSearchResult({required this.game, required this.sourceKey});
 }
 
-const Duration gameSearchTimeout = Duration(seconds: 10);
-
 final gameSearchSourceProvider =
     FutureProvider.family<List<GameSearchResult>, (String, String)>(
         (ref, key) async {
@@ -56,7 +54,7 @@ final gameSearchSourceProvider =
   if (k.isEmpty) return const [];
   final source = ref.watch(gameSourceManagerProvider).byId(sourceId);
   if (source == null) return const [];
-  final games = await source.search(k).timeout(gameSearchTimeout);
+  final games = await source.search(k);
   return [
     for (final game in games) GameSearchResult(game: game, sourceKey: sourceId),
   ];
@@ -70,7 +68,7 @@ final gameSearchProvider =
   if (sources.isEmpty) return const [];
   final perSource = await Future.wait(sources.map((source) async {
     try {
-      final games = await source.search(k).timeout(gameSearchTimeout);
+      final games = await source.search(k);
       return (source.id, games, null);
     } catch (e) {
       return (source.id, const <Game>[], e);

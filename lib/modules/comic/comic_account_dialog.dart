@@ -6,8 +6,10 @@ import 'comic_providers.dart';
 
 class ComicAccountDialog extends ConsumerStatefulWidget {
   final ComicSource source;
+  final bool recoverSession;
 
-  const ComicAccountDialog({super.key, required this.source});
+  const ComicAccountDialog(
+      {super.key, required this.source, this.recoverSession = false});
 
   @override
   ConsumerState<ComicAccountDialog> createState() => ComicAccountDialogState();
@@ -22,12 +24,10 @@ class ComicAccountDialogState extends ConsumerState<ComicAccountDialog> {
   @override
   void initState() {
     super.initState();
-    final count = widget.source.hasCookieLogin
-        ? widget.source.cookieFields.length
-        : 2;
-    _controllers =
-        List.generate(count, (_) => TextEditingController());
-    _refreshStatus();
+    final count =
+        widget.source.hasCookieLogin ? widget.source.cookieFields.length : 2;
+    _controllers = List.generate(count, (_) => TextEditingController());
+    if (!widget.recoverSession) _refreshStatus();
   }
 
   @override
@@ -66,13 +66,17 @@ class ComicAccountDialogState extends ConsumerState<ComicAccountDialog> {
         ok = await manager.loginWithCookies(
             widget.source, _controllers.map((c) => c.text.trim()).toList());
       } else {
-        ok = await manager.login(widget.source, _controllers[0].text.trim(),
-            _controllers[1].text);
+        ok = await manager.login(
+            widget.source, _controllers[0].text.trim(), _controllers[1].text);
       }
     } catch (_) {
       ok = false;
     }
     if (!mounted) return;
+    if (ok && widget.recoverSession) {
+      Navigator.pop(context, true);
+      return;
+    }
     setState(() {
       _busy = false;
       _logged = ok;
@@ -125,8 +129,8 @@ class ComicAccountDialogState extends ConsumerState<ComicAccountDialog> {
             ],
             if (_error != null)
               Text(_error!,
-                  style: const TextStyle(
-                      fontSize: 13, color: Color(0xFFE81123))),
+                  style:
+                      const TextStyle(fontSize: 13, color: Color(0xFFE81123))),
           ],
         ),
       ),

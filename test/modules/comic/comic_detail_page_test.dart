@@ -89,7 +89,7 @@ void main() {
         comicSearchPageProvider.overrideWith(
           (ref, window) async => (
             results: const <ComicSearchResult>[],
-            failedSources: const <ComicSource>[],
+            failedSources: const <ComicSearchFailure>[],
             hasNext: false,
           ),
         ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'poster_title.dart';
+import 'slow_load_notice.dart';
 
 /// Animates placeholder cards inside the same grid used by the results.
 class ShimmerLoader extends StatefulWidget {
@@ -59,7 +60,8 @@ class _ShimmerLoaderState extends State<ShimmerLoader>
   }
 
   @override
-  Widget build(BuildContext context) => widget.builder(context, _placeholder);
+  Widget build(BuildContext context) =>
+      SlowLoadNotice(child: widget.builder(context, _placeholder));
 
   Widget _placeholder(BuildContext context, int index) {
     final base = Theme.of(context).colorScheme.outlineVariant;

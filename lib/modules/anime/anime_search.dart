@@ -5,6 +5,8 @@ import '../../core/widgets/adaptive_grid.dart';
 import '../../core/widgets/work_card.dart';
 import '../../core/widgets/shimmer_loader.dart';
 import '../../core/widgets/empty_state.dart';
+import '../../core/widgets/load_failure.dart';
+import '../../core/widgets/slow_load_notice.dart';
 import '../../core/widgets/smooth_route.dart';
 import '../../core/widgets/search_toolbar.dart';
 import 'anime_providers.dart';
@@ -32,7 +34,7 @@ class _AnimeSearchPageState extends ConsumerState<AnimeSearchPage> {
   final _tagScroll = ScrollController();
   List<Work> _results = [];
   bool _loading = false;
-  String? _error;
+  Object? _error;
   bool _hasSearched = false;
   int _searchGeneration = 0;
   int _tagPage = 1;
@@ -82,7 +84,7 @@ class _AnimeSearchPageState extends ConsumerState<AnimeSearchPage> {
     } catch (e) {
       if (mounted && generation == _searchGeneration) {
         setState(() {
-          _error = tag == null ? e.toString() : '标签结果加载失败，请重试';
+          _error = e;
           _loading = false;
         });
       }
@@ -182,11 +184,10 @@ class _AnimeSearchPageState extends ConsumerState<AnimeSearchPage> {
       );
     }
     if (_error != null) {
-      return EmptyState(
-          icon: Icons.error_outline_rounded,
-          message: _error!,
-          actionLabel: '重试',
-          onAction: _search);
+      return LoadFailure(
+          error: _error!,
+          fallbackMessage: tag == null ? '搜索失败' : '标签结果加载失败',
+          onRetry: _search);
     }
     if (!_hasSearched) {
       return const EmptyState(icon: Icons.search_rounded, message: '输入关键词搜索动漫');
@@ -199,7 +200,10 @@ class _AnimeSearchPageState extends ConsumerState<AnimeSearchPage> {
               : '没有找到带「$tag」标签的动漫');
     }
 
-    return _resultGrid(_results.length, _resultCard);
+    return SlowLoadNotice(
+      pending: _loadingMoreTags,
+      child: _resultGrid(_results.length, _resultCard),
+    );
   }
 
   Widget _resultGrid(int count, IndexedWidgetBuilder itemBuilder,

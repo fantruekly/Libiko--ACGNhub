@@ -166,6 +166,7 @@ enum SourceFailureKind {
   timeout,
   network,
   authentication,
+  restricted,
   parsing,
   unavailable,
   unknown
@@ -174,7 +175,8 @@ enum SourceFailureKind {
 String sourceFailureLabel(SourceFailureKind kind) => switch (kind) {
       SourceFailureKind.timeout => '请求超时',
       SourceFailureKind.network => '网络连接失败',
-      SourceFailureKind.authentication => '需要登录或访问受限',
+      SourceFailureKind.authentication => '需要登录',
+      SourceFailureKind.restricted => '访问受限',
       SourceFailureKind.parsing => '内容或规则解析失败',
       SourceFailureKind.unavailable => '源站不可用',
       SourceFailureKind.unknown => '请求失败',
@@ -192,25 +194,27 @@ SourceFailureKind classifySourceFailure(Object error) {
     ].contains(error.type)) {
       return SourceFailureKind.timeout;
     }
-    if ([401, 403].contains(error.response?.statusCode)) {
-      return SourceFailureKind.authentication;
-    }
-    if ((error.response?.statusCode ?? 0) >= 500) {
-      return SourceFailureKind.unavailable;
-    }
+    final status = error.response?.statusCode;
+    if (status != null) return _httpFailure(status);
     if (error.type == DioExceptionType.connectionError ||
-        error.type == DioExceptionType.badCertificate) {
+        error.type == DioExceptionType.badCertificate ||
+        error.error is SocketException) {
       return SourceFailureKind.network;
     }
   }
   // Browser and JS adapters often wrap the underlying transport exception.
   final text = error.toString().toLowerCase();
-  if (text.contains('timeout') || text.contains('timed out')) {
+  final status =
+      RegExp(r'\b(?:http\s+|status(?: code)?(?: of)?\s*[:=]?\s*)(\d{3})\b')
+          .firstMatch(text)
+          ?.group(1);
+  if (status != null) return _httpFailure(int.parse(status));
+  if (RegExp(
+          r'\b(?:timeoutexception|timed out|(?:connect(?:ion)?|receive|send|request) timeout)\b')
+      .hasMatch(text)) {
     return SourceFailureKind.timeout;
   }
-  if (text.contains('403') ||
-      text.contains('401') ||
-      text.contains('login required')) {
+  if (text.contains('login required') || text.contains('not logged in')) {
     return SourceFailureKind.authentication;
   }
   if (text.contains('socketexception') ||
@@ -218,8 +222,19 @@ SourceFailureKind classifySourceFailure(Object error) {
       text.contains('connection refused')) {
     return SourceFailureKind.network;
   }
+  if (text.contains('formatexception') || text.contains('syntaxerror')) {
+    return SourceFailureKind.parsing;
+  }
   return SourceFailureKind.unknown;
 }
+
+SourceFailureKind _httpFailure(int status) => switch (status) {
+      401 => SourceFailureKind.authentication,
+      403 => SourceFailureKind.restricted,
+      408 || 504 => SourceFailureKind.timeout,
+      429 || >= 500 => SourceFailureKind.unavailable,
+      _ => SourceFailureKind.unknown,
+    };
 
 class SourceHealth {
   const SourceHealth({

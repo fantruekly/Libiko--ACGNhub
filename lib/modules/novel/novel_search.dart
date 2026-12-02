@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/platform.dart';
 import '../../core/widgets/adaptive_grid.dart';
 import '../../core/widgets/empty_state.dart';
+import '../../core/widgets/load_failure.dart';
+import '../../core/widgets/slow_load_notice.dart';
 import '../../core/widgets/pager_bar.dart';
 import '../../core/widgets/shimmer_loader.dart';
 import '../../core/widgets/smooth_route.dart';
@@ -123,7 +125,7 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
     final end = start + size;
     final results = <NovelSearchResult>[];
     final seen = <(String, String)>{};
-    final failed = <NovelSearchRequest>[];
+    final failed = <NovelSearchRequest, Object>{};
     var pending = false;
     var active = names.keys.toList();
     for (var sourcePage = 1;
@@ -136,7 +138,7 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
         if (state.isLoading) {
           pending = true;
         } else if (state.hasError) {
-          failed.add(request);
+          failed[request] = state.error!;
         } else {
           final data = state.requireValue;
           final before = results.length;
@@ -152,7 +154,7 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
       active = next;
     }
     void retry() {
-      for (final request in failed) {
+      for (final request in failed.keys) {
         ref.invalidate(novelSearchPageProvider(request));
       }
     }
@@ -160,7 +162,11 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
     final items = results.skip(start).take(size).toList();
     final Widget content;
     if (items.isNotEmpty) {
-      content = _grid(items, names, grid, (query, start));
+      content = SlowLoadNotice(
+        key: ValueKey((query, start)),
+        pending: pending,
+        child: _grid(items, names, grid, (query, start)),
+      );
     } else if (pending) {
       content = ShimmerLoader.grid(
         grid: grid,
@@ -168,11 +174,10 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage> {
         showSource: tag == null,
       );
     } else if (failed.isNotEmpty) {
-      content = EmptyState(
-        icon: Icons.error_outline_rounded,
-        message: tag == null ? '轻小说搜索失败' : '标签搜索失败',
-        actionLabel: '重试',
-        onAction: retry,
+      content = LoadFailure(
+        error: failed.length == 1 ? failed.values.single : StateError('搜索失败'),
+        fallbackMessage: tag == null ? '轻小说搜索失败' : '标签搜索失败',
+        onRetry: retry,
       );
     } else {
       content = EmptyState(

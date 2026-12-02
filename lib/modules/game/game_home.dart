@@ -7,6 +7,7 @@ import '../../core/game/models.dart';
 import '../../core/widgets/chip_bar.dart';
 import '../../core/widgets/chip_nav.dart';
 import '../../core/widgets/empty_state.dart';
+import '../../core/widgets/load_failure.dart';
 import '../../core/widgets/hover_poster_card.dart';
 import '../../core/widgets/pager_bar.dart';
 import '../../core/widgets/ratio_cover.dart';
@@ -196,11 +197,9 @@ class _GameHomePageState extends ConsumerState<GameHomePage> {
                 builder: (_, itemBuilder) =>
                     GameCatalogGrid(itemCount: 8, itemBuilder: itemBuilder),
               ),
-              error: (_, __) => EmptyState(
-                icon: Icons.cloud_off_rounded,
-                message: '加载失败',
-                actionLabel: '重试',
-                onAction: () => ref.invalidate(gameBrowseProvider(key)),
+              error: (error, _) => LoadFailure(
+                error: error,
+                onRetry: () => ref.invalidate(gameBrowseProvider(key)),
               ),
               data: (list) => _grid(list.items),
             ),

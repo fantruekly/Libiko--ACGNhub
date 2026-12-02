@@ -7,11 +7,13 @@ import '../../core/platform.dart';
 import '../../core/widgets/adaptive_grid.dart';
 import '../../core/widgets/chip_bar.dart';
 import '../../core/widgets/empty_state.dart';
+import '../../core/widgets/load_failure.dart';
 import '../../core/widgets/pager_bar.dart';
 import '../../core/widgets/search_toolbar.dart';
 import '../../core/widgets/shimmer_loader.dart';
 import '../../core/widgets/smooth_route.dart';
 import 'comic_detail_page.dart';
+import 'comic_load_failure.dart';
 import 'comic_home.dart';
 import 'comic_providers.dart';
 
@@ -147,11 +149,10 @@ class _ComicSearchPageState extends ConsumerState<ComicSearchPage> {
       return ShimmerLoader.grid(grid: grid, padding: _gridPadding);
     }
     if (sources.hasError && !sources.hasValue) {
-      return EmptyState(
-        icon: Icons.cloud_off_rounded,
-        message: '漫画源加载失败',
-        actionLabel: '重试',
-        onAction: () => ref.invalidate(allComicSourcesProvider),
+      return LoadFailure(
+        error: sources.error!,
+        fallbackMessage: '漫画源加载失败',
+        onRetry: () => ref.invalidate(allComicSourcesProvider),
       );
     }
     if (query.tag == null && searchable.isEmpty) {
@@ -166,9 +167,10 @@ class _ComicSearchPageState extends ConsumerState<ComicSearchPage> {
     final async = ref.watch(provider);
     final data = async.valueOrNull;
     final names = {for (final source in searchable) source.key: source.name};
-    final failed = data?.failedSources ?? const <ComicSource>[];
+    final failed = data?.failedSources ?? const <ComicSearchFailure>[];
+    final single = failed.length == 1 ? failed.single : null;
     final failureMessage =
-        failed.length == 1 ? '${failed.single.name} 搜索失败' : '漫画源搜索失败';
+        single == null ? '漫画源搜索失败' : '${single.source.name} 搜索失败';
     void retry() => ref.invalidate(provider);
 
     return Column(
@@ -177,19 +179,18 @@ class _ComicSearchPageState extends ConsumerState<ComicSearchPage> {
           child: async.when(
             loading: () =>
                 ShimmerLoader.grid(grid: grid, padding: _gridPadding),
-            error: (_, __) => EmptyState(
-              icon: Icons.error_outline_rounded,
-              message: failureMessage,
-              actionLabel: '重试',
-              onAction: retry,
+            error: (error, _) => LoadFailure(
+              error: error,
+              fallbackMessage: failureMessage,
+              onRetry: retry,
             ),
             data: (data) {
               if (data.results.isEmpty && failed.isNotEmpty) {
-                return EmptyState(
-                  icon: Icons.error_outline_rounded,
-                  message: failureMessage,
-                  actionLabel: '重试',
-                  onAction: retry,
+                return ComicLoadFailure(
+                  source: single?.source,
+                  error: single?.error ?? StateError(failureMessage),
+                  fallbackMessage: failureMessage,
+                  onRetry: retry,
                 );
               }
               if (data.results.isEmpty) {

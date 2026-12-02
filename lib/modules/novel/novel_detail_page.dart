@@ -12,6 +12,8 @@ import '../../core/widgets/button_grid.dart';
 import '../../core/widgets/collapsible_tag_wrap.dart';
 import '../../core/widgets/desktop_drag_area.dart';
 import '../../core/widgets/empty_state.dart';
+import '../../core/widgets/load_failure.dart';
+import '../../core/widgets/slow_load_notice.dart';
 import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/pill_button.dart';
 import '../../core/widgets/smooth_route.dart';
@@ -58,12 +60,10 @@ class _NovelDetailPageState extends ConsumerState<NovelDetailPage> {
           _header(),
           Expanded(
             child: async.when(
-              loading: () => _loading(),
-              error: (_, __) => EmptyState(
-                icon: Icons.cloud_off_rounded,
-                message: '加载失败',
-                actionLabel: '重试',
-                onAction: () => ref.invalidate(novelDetailProvider(key)),
+              loading: () => SlowLoadNotice(child: _loading()),
+              error: (error, _) => LoadFailure(
+                error: error,
+                onRetry: () => ref.invalidate(novelDetailProvider(key)),
               ),
               data: (detail) => _content(detail),
             ),

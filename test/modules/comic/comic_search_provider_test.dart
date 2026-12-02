@@ -111,7 +111,8 @@ void main() {
     final provider = comicSearchPageProvider((query: query, start: 0, size: 2));
     final keepSession = container.listen(provider, (_, __) {});
     addTearDown(keepSession.close);
-    expect((await container.read(provider.future)).failedSources, [_eh]);
+    expect((await container.read(provider.future)).failedSources.single.source,
+        _eh);
     container.invalidate(provider);
     final recovered = await container.read(provider.future);
     expect(recovered.failedSources, isEmpty);

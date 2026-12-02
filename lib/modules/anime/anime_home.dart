@@ -11,6 +11,8 @@ import '../../core/platform.dart';
 import '../../core/widgets/adaptive_grid.dart';
 import '../../core/widgets/shimmer_loader.dart';
 import '../../core/widgets/empty_state.dart';
+import '../../core/widgets/load_failure.dart';
+import '../../core/widgets/slow_load_notice.dart';
 import '../../core/widgets/tab_strip.dart';
 import '../../core/widgets/smooth_route.dart';
 import '../../core/models/work.dart';
@@ -168,13 +170,18 @@ class _FeedViewState extends ConsumerState<_FeedView>
         .toList()
       ..sort((a, b) => b.watchedAt.compareTo(a.watchedAt));
 
+    final cached = async.isLoading && async.valueOrNull == null
+        ? ref.watch(cachedAnimeFeedProvider(widget.feed)).valueOrNull
+        : null;
     return async.when(
-      loading: () => _feedLayout(cs, recent),
-      error: (_, __) => EmptyState(
-        icon: Icons.cloud_off_rounded,
-        message: '加载失败',
-        actionLabel: '重试',
-        onAction: () => ref.invalidate(animeFeedProvider(widget.feed)),
+      loading: () => cached == null || cached.isEmpty
+          ? _feedLayout(cs, recent)
+          : SlowLoadNotice(
+              child: _feedLayout(cs, recent, items: cached, pending: true),
+            ),
+      error: (error, _) => LoadFailure(
+        error: error,
+        onRetry: _refresh,
       ),
       data: (works) {
         _firstPageCount = works.length;
@@ -182,13 +189,17 @@ class _FeedViewState extends ConsumerState<_FeedView>
         final items = [...works, ..._extra]
             .where((work) => identities.add(_identity(work)))
             .toList();
-        return _feedLayout(cs, recent, items);
+        return SlowLoadNotice(
+          pending: async.isLoading,
+          child:
+              _feedLayout(cs, recent, items: items, pending: async.isLoading),
+        );
       },
     );
   }
 
   Widget _feedLayout(ColorScheme cs, List<WatchRecord> recent,
-      [List<Work>? items]) {
+      {List<Work>? items, bool pending = false}) {
     return LayoutBuilder(builder: (context, constraints) {
       final padding = !isDesktop
           ? 16.0
@@ -242,7 +253,7 @@ class _FeedViewState extends ConsumerState<_FeedView>
                       childCount: count),
                 ),
               ),
-            if (items != null && _canLoadMore)
+            if (items != null && _canLoadMore && !pending)
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.only(bottom: 24),
@@ -276,7 +287,7 @@ class _FeedViewState extends ConsumerState<_FeedView>
         );
       }
       return NotificationListener<ScrollNotification>(
-        onNotification: _onScrollNotification,
+        onNotification: pending ? (_) => false : _onScrollNotification,
         child: RefreshIndicator(
           onRefresh: _refresh,
           child: scroll(

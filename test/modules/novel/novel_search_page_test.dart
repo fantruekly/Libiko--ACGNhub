@@ -165,7 +165,7 @@ void main() {
           sources: [
             _FakeSource(const [Novel(id: '1', title: '快源结果')], id: 'fast'),
             _FakeSource(const [Novel(id: '2', title: '慢源结果')],
-                id: 'slow', delay: const Duration(seconds: 5)),
+                id: 'slow', delay: const Duration(seconds: 12)),
           ],
         )),
       ],
@@ -176,7 +176,12 @@ void main() {
     expect(find.text('快源结果'), findsOneWidget);
     expect(find.text('慢源结果'), findsNothing);
 
-    await tester.pump(const Duration(seconds: 6));
+    await tester.pump(const Duration(seconds: 11));
+    expect(find.text('本次加载较慢，仍在等待结果…'), findsOneWidget);
+    expect(find.text('源站请求已超时，可以重试'), findsNothing);
+    expect(find.text('慢源结果'), findsNothing);
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('本次加载较慢，仍在等待结果…'), findsNothing);
     expect(find.text('慢源结果'), findsOneWidget);
   });
   testWidgets('same-title results expose both sources and authors',

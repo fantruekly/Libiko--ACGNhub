@@ -3,7 +3,7 @@ class Picacg extends ComicSource {
 
     key = "picacg"
 
-    version = "1.0.7"
+    version = "1.0.8"
 
     requireLogin = true
 
@@ -55,7 +55,7 @@ class Picacg extends ComicSource {
             }
             let account = this.loadData('account')
             if(!Array.isArray(account)) {
-                throw new Error('Failed to reLogin: Invalid account data');
+                throw new Error('HTTP 401: login required');
             }
             let username = account[0]
             let password = account[1]

@@ -58,7 +58,8 @@ Widget _page(
         ThemeData? theme,
         NavigatorObserver? observer,
         MetadataService? service,
-        Future<List<Work>>? loading}) =>
+        Future<List<Work>>? loading,
+        List<Work>? cached}) =>
     ProviderScope(
         overrides: [
           watchHistoryProvider.overrideWith(() => _History(history)),
@@ -66,6 +67,9 @@ Widget _page(
               (ref) async => loading == null ? works : await loading),
           animeFeedProvider(AnimeFeed.season)
               .overrideWith((ref) async => seasonWorks ?? works),
+          if (cached != null)
+            cachedAnimeFeedProvider(AnimeFeed.trending)
+                .overrideWith((ref) async => cached),
           if (service != null)
             metadataServiceProvider.overrideWithValue(service),
         ],
@@ -79,6 +83,24 @@ Widget _page(
             home: const Scaffold(body: AnimeHomePage())));
 
 void main() {
+  testWidgets('cached anime remains visible while a slow feed can still finish',
+      (tester) async {
+    final request = Completer<List<Work>>();
+    await tester.pumpWidget(_page(
+      loading: request.future,
+      cached: [_work('cached', title: '上次结果')],
+    ));
+    await tester.pump();
+    expect(find.text('上次结果'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 12));
+    expect(find.text('本次加载较慢，仍在等待结果…'), findsOneWidget);
+    expect(find.text('上次结果'), findsOneWidget);
+    expect(find.text('源站请求已超时，可以重试'), findsNothing);
+    request.complete([_work('fresh', title: '本次结果')]);
+    await tester.pumpAndSettle();
+    expect(find.text('本次结果'), findsOneWidget);
+    expect(find.text('本次加载较慢，仍在等待结果…'), findsNothing);
+  });
   testWidgets('feed placeholders share card dimensions and grid origin',
       (tester) async {
     tester.view.devicePixelRatio = 1;

@@ -11,6 +11,7 @@ import '../../core/services/cache_manager.dart';
 import '../../core/widgets/adaptive_grid.dart';
 import '../../core/widgets/content_panel.dart';
 import '../../core/widgets/empty_state.dart';
+import '../../core/widgets/load_failure.dart';
 import '../../core/widgets/chip_bar.dart';
 import '../../core/widgets/chip_nav.dart';
 import '../../core/widgets/hover_poster_card.dart';
@@ -250,12 +251,9 @@ class _ExploreTabState extends ConsumerState<_ExploreTab>
                 index: sourceIndex * 1000000,
                 child: async.when(
                   loading: _gridPlaceholder,
-                  error: (_, __) => EmptyState(
-                    icon: Icons.cloud_off_rounded,
-                    message: '加载失败',
-                    actionLabel: '重试',
-                    onAction: () =>
-                        ref.invalidate(novelHomeProvider(_sourceId)),
+                  error: (error, _) => LoadFailure(
+                    error: error,
+                    onRetry: () => ref.invalidate(novelHomeProvider(_sourceId)),
                   ),
                   data: (home) => _grid(flattenHome(home)),
                 ),
@@ -288,13 +286,11 @@ class _ExploreTabState extends ConsumerState<_ExploreTab>
                   _page,
               child: async.when(
                 loading: _gridPlaceholder,
-                error: (_, __) {
+                error: (error, _) {
                   _lastHasMore = null;
-                  return EmptyState(
-                    icon: Icons.cloud_off_rounded,
-                    message: '加载失败',
-                    actionLabel: '重试',
-                    onAction: () => ref.invalidate(
+                  return LoadFailure(
+                    error: error,
+                    onRetry: () => ref.invalidate(
                         novelBrowseProvider((_sourceId, option.key, _page))),
                   );
                 },
