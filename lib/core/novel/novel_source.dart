@@ -14,8 +14,17 @@ abstract class NovelSource {
   /// 按浏览选项分页拉取书单。
   Future<NovelList> browse(String optionKey, {int page = 1});
 
-  // v1 仅声明，后续实现：
   Future<List<Novel>> search(String keyword, {int page = 1});
+
+  Future<NovelList> searchPage(String keyword, {int page = 1}) async =>
+      NovelList(
+        items: page == 1 ? await search(keyword) : const [],
+        page: page,
+        hasMore: false,
+      );
+
+  Future<NovelList> searchByTag(String tag, {int page = 1}) =>
+      throw UnsupportedError('当前轻小说源不支持标签搜索');
   Future<NovelDetail> detail(String id);
   Future<NovelChapter> chapter(String novelId, String chapterId);
 }

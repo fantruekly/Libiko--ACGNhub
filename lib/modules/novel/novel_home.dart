@@ -11,8 +11,10 @@ import '../../core/services/cache_manager.dart';
 import '../../core/widgets/adaptive_grid.dart';
 import '../../core/widgets/content_panel.dart';
 import '../../core/widgets/empty_state.dart';
+import '../../core/widgets/load_failure.dart';
 import '../../core/widgets/chip_bar.dart';
 import '../../core/widgets/chip_nav.dart';
+import '../../core/widgets/hover_poster_card.dart';
 import '../../core/widgets/pager_bar.dart';
 import '../../core/widgets/poster_title.dart';
 import '../../core/widgets/ratio_cover.dart';
@@ -42,33 +44,10 @@ class NovelCard extends StatelessWidget {
     if (heroTag != null) {
       image = Hero(tag: heroTag!, child: image);
     }
-    return Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        hoverColor: cs.primary.withValues(alpha: 0.05),
-        focusColor: cs.primary.withValues(alpha: 0.12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-                child: Container(
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
-              ),
-              foregroundDecoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                    color: cs.outlineVariant.withValues(alpha: 0.45)),
-              ),
-              child: image,
-            )),
-            PosterTitle(novel.title),
-          ],
-        ),
-      ),
+    return HoverPosterCard(
+      onTap: onTap,
+      cover: image,
+      captions: [PosterTitle(novel.title)],
     );
   }
 
@@ -271,18 +250,10 @@ class _ExploreTabState extends ConsumerState<_ExploreTab>
                 id: (_sourceId, '__home__'),
                 index: sourceIndex * 1000000,
                 child: async.when(
-                  loading: () => const ShimmerLoader(
-                      crossAxisCount: 6,
-                      mobileTitleExtent: 48,
-                      itemCount: 12,
-                      aspectRatio: 0.58,
-                      padding: EdgeInsets.fromLTRB(16, 8, 16, 24)),
-                  error: (_, __) => EmptyState(
-                    icon: Icons.cloud_off_rounded,
-                    message: '加载失败',
-                    actionLabel: '重试',
-                    onAction: () =>
-                        ref.invalidate(novelHomeProvider(_sourceId)),
+                  loading: _gridPlaceholder,
+                  error: (error, _) => LoadFailure(
+                    error: error,
+                    onRetry: () => ref.invalidate(novelHomeProvider(_sourceId)),
                   ),
                   data: (home) => _grid(flattenHome(home)),
                 ),
@@ -314,19 +285,12 @@ class _ExploreTabState extends ConsumerState<_ExploreTab>
                   _optionIndex * 100 +
                   _page,
               child: async.when(
-                loading: () => const ShimmerLoader(
-                    crossAxisCount: 6,
-                    mobileTitleExtent: 48,
-                    itemCount: 12,
-                    aspectRatio: 0.58,
-                    padding: EdgeInsets.fromLTRB(16, 8, 16, 24)),
-                error: (_, __) {
+                loading: _gridPlaceholder,
+                error: (error, _) {
                   _lastHasMore = null;
-                  return EmptyState(
-                    icon: Icons.cloud_off_rounded,
-                    message: '加载失败',
-                    actionLabel: '重试',
-                    onAction: () => ref.invalidate(
+                  return LoadFailure(
+                    error: error,
+                    onRetry: () => ref.invalidate(
                         novelBrowseProvider((_sourceId, option.key, _page))),
                   );
                 },
@@ -351,18 +315,26 @@ class _ExploreTabState extends ConsumerState<_ExploreTab>
     );
   }
 
+  Widget _gridPlaceholder() => ShimmerLoader(
+        builder: (_, itemBuilder) => _catalogGrid(12, itemBuilder),
+      );
+
+  Widget _catalogGrid(int count, IndexedWidgetBuilder itemBuilder) =>
+      AdaptiveGridView(
+        responsiveColumns: true,
+        mobileTitleExtent: 48,
+        itemCount: count,
+        mobileColumns: mobilePosterColumns,
+        itemBuilder: itemBuilder,
+      );
+
   Widget _grid(List<Novel> items) {
     if (items.isEmpty) {
       return const EmptyState(icon: Icons.menu_book_rounded, message: '暂无内容');
     }
-    return AdaptiveGridView(
-      responsiveColumns: true,
-      mobileTitleExtent: 48,
-      itemCount: items.length,
-      mobileColumns: mobilePosterColumns,
-      desktopAspectRatio: 0.58,
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-      itemBuilder: (_, i) => NovelCard(
+    return _catalogGrid(
+      items.length,
+      (_, i) => NovelCard(
         novel: items[i],
         heroTag: 'novel_${_sourceId}_${items[i].id}',
         onTap: () => Navigator.push(

@@ -1,19 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/platform.dart';
-import '../../core/widgets/adaptive_grid.dart';
 import '../../core/widgets/empty_state.dart';
+import '../../core/widgets/load_failure.dart';
 import '../../core/widgets/shimmer_loader.dart';
+import '../../core/widgets/slow_load_notice.dart';
 import '../../core/widgets/smooth_route.dart';
 import '../../core/widgets/search_toolbar.dart';
 import 'game_detail_page.dart';
 import 'game_grid.dart';
 import 'game_home.dart';
 import 'game_providers.dart';
-
-int _searchColumns(double width) =>
-    ((width - 32) / (260 + gameGridSpacing)).floor().clamp(1, gameGridColumns);
 
 class GameSearchPage extends ConsumerStatefulWidget {
   final String? initialKeyword;
@@ -78,8 +75,7 @@ class _GameSearchPageState extends ConsumerState<GameSearchPage> {
     final results = <GameSearchResult>[];
     final seen = <(String, String)>{};
     var pending = 0;
-    var failed = 0;
-    Object? lastError;
+    final failed = <String, Object>{};
     for (final source in sources) {
       final async = ref.watch(gameSearchSourceProvider((source.id, _keyword)));
       async.when(
@@ -94,40 +90,32 @@ class _GameSearchPageState extends ConsumerState<GameSearchPage> {
           pending++;
         },
         error: (error, __) {
-          failed++;
-          lastError = error;
+          failed[source.id] = error;
         },
       );
     }
+    void retry() {
+      for (final id in failed.keys) {
+        ref.invalidate(gameSearchSourceProvider((id, _keyword)));
+      }
+    }
+
     if (results.isEmpty && pending > 0) {
-      return LayoutBuilder(builder: (context, constraints) {
-        final columns = _searchColumns(constraints.maxWidth);
-        final cellW = gameGridCellWidth(constraints.maxWidth, columns: columns);
-        final mobileCellW = constraints.maxWidth - 32;
-        final mobileAspect =
-            mobileCellW / (mobileCellW * 2 / 3 + gameGridTitleExtent);
-        return ShimmerLoader(
-            crossAxisCount: columns,
-            mobileColumns: 1,
-            itemCount: 8,
-            aspectRatio: isDesktop
-                ? cellW /
-                    gameGridCellExtent(constraints.maxWidth, columns: columns)
-                : mobileAspect,
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24));
-      });
+      return ShimmerLoader(
+        showSource: true,
+        builder: (_, itemBuilder) => GameCatalogGrid(
+          itemCount: 8,
+          searchResults: true,
+          itemBuilder: itemBuilder,
+        ),
+      );
     }
     if (results.isEmpty) {
-      if (sources.isNotEmpty && failed == sources.length) {
-        return EmptyState(
-          icon: Icons.error_outline_rounded,
-          message: lastError?.toString() ?? '搜索失败',
-          actionLabel: '重试',
-          onAction: () {
-            for (final source in sources) {
-              ref.invalidate(gameSearchSourceProvider((source.id, _keyword)));
-            }
-          },
+      if (failed.isNotEmpty) {
+        return LoadFailure(
+          error: failed.length == 1 ? failed.values.single : StateError('搜索失败'),
+          fallbackMessage: '搜索失败',
+          onRetry: retry,
         );
       }
       return const EmptyState(
@@ -142,7 +130,15 @@ class _GameSearchPageState extends ConsumerState<GameSearchPage> {
             color: cs.primary,
             backgroundColor: cs.outlineVariant,
           ),
-        Expanded(child: _grid(results)),
+        Expanded(
+          child: SlowLoadNotice(
+            key: ValueKey(_keyword),
+            pending: pending > 0,
+            child: _grid(results),
+          ),
+        ),
+        if (pending == 0 && failed.isNotEmpty)
+          TextButton(onPressed: retry, child: const Text('部分来源搜索失败，重试')),
       ],
     );
   }
@@ -152,10 +148,10 @@ class _GameSearchPageState extends ConsumerState<GameSearchPage> {
       for (final source in ref.watch(gameSourcesProvider))
         source.id: source.name
     };
-    return LayoutBuilder(builder: (context, constraints) {
-      final columns = _searchColumns(constraints.maxWidth);
-      final scale = MediaQuery.textScalerOf(context).scale(13) / 13;
-      Widget gameCell(BuildContext context, int i) {
+    return GameCatalogGrid(
+      itemCount: results.length,
+      searchResults: true,
+      itemBuilder: (context, i) {
         final r = results[i];
         return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -187,30 +183,7 @@ class _GameSearchPageState extends ConsumerState<GameSearchPage> {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 11)),
             ]);
-      }
-
-      if (isDesktop) {
-        return GridView.builder(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: columns,
-              mainAxisSpacing: 20,
-              crossAxisSpacing: gameGridSpacing,
-              mainAxisExtent: gameGridCellExtent(constraints.maxWidth,
-                      columns: columns, textScale: scale) +
-                  36 * scale),
-          itemCount: results.length,
-          itemBuilder: gameCell,
-        );
-      }
-      return AdaptiveGridView(
-        itemCount: results.length,
-        mobileColumns: 1,
-        mobileCoverRatio: 3 / 2,
-        mobileTitleExtent: 82,
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-        itemBuilder: gameCell,
-      );
-    });
+      },
+    );
   }
 }

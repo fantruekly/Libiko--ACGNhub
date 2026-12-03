@@ -1,14 +1,19 @@
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:libiko/core/metadata/metadata_provider.dart';
+import 'package:libiko/modules/anime/anime_providers.dart';
 import 'package:libiko/modules/game/game_search.dart';
 import 'package:libiko/modules/game/game_providers.dart';
 import 'package:libiko/shell/app_sidebar.dart';
 import 'package:libiko/shell/main_shell.dart';
 import 'package:libiko/shell/app_bottom_bar.dart';
 import 'package:libiko/core/storage/database.dart';
+import 'package:libiko/core/widgets/window_controls.dart';
 
 void main() {
   setUp(() async {
@@ -18,6 +23,41 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await AppDatabase.init();
   });
+
+  testWidgets('window buttons highlight all the way to the title bar top',
+      (tester) async {
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        animeFeedProvider(AnimeFeed.trending).overrideWith((ref) async => []),
+      ],
+      child: const MaterialApp(home: MainShell()),
+    ));
+    await tester.pump();
+
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(0, 100));
+    addTearDown(mouse.removePointer);
+    final buttons = find.byType(WindowButton);
+    expect(buttons, findsNWidgets(3));
+    for (var i = 0; i < 3; i++) {
+      final button = buttons.at(i);
+      final bounds = tester.getRect(button);
+      expect(bounds.top, 0);
+      expect(bounds.height, 56);
+      final background =
+          find.descendant(of: button, matching: find.byType(ColoredBox));
+      Color color() => tester.widget<ColoredBox>(background).color;
+      expect(color(), Colors.transparent);
+      await mouse.moveTo(Offset(bounds.center.dx, bounds.top + 1));
+      await tester.pump();
+      expect(
+          color(), i == 2 ? const Color(0xFFE81123) : const Color(0x0D000000));
+      await mouse.moveTo(const Offset(0, 100));
+      await tester.pump();
+      expect(color(), Colors.transparent);
+    }
+  });
+
   testWidgets(
       'switching modules cross-fades while keeping visited pages mounted',
       (tester) async {

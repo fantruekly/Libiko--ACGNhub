@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../models/work.dart';
 import 'metadata_provider.dart';
 
-class AniListProvider implements MetadataProvider {
+class AniListProvider implements AnimeTagSearchProvider {
   static const perPage = 25;
   static const _endpoint = 'https://graphql.anilist.co';
 
@@ -102,6 +102,22 @@ class AniListProvider implements MetadataProvider {
       {'page': page, 'perPage': perPage, 'search': keyword},
     );
     return parsePage(data);
+  }
+
+  @override
+  Future<AnimeTagPage> searchByTag(String tag, {int page = 1}) async {
+    final data = await _post(
+      'query(\$page:Int,\$perPage:Int,\$genres:[String]){Page(page:\$page,perPage:\$perPage){'
+      'pageInfo{hasNextPage}'
+      'media(type:ANIME,genre_in:\$genres,sort:POPULARITY_DESC,isAdult:false){$_media}}}',
+      {
+        'page': page,
+        'perPage': perPage,
+        'genres': [tag]
+      },
+    );
+    return AnimeTagPage(parsePage(data),
+        hasNextPage: data['Page']['pageInfo']['hasNextPage'] == true);
   }
 
   @override

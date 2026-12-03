@@ -4,11 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/game/game_image.dart';
 import '../../core/game/game_source.dart';
 import '../../core/game/models.dart';
-import '../../core/platform.dart';
-import '../../core/widgets/adaptive_grid.dart';
 import '../../core/widgets/chip_bar.dart';
 import '../../core/widgets/chip_nav.dart';
 import '../../core/widgets/empty_state.dart';
+import '../../core/widgets/load_failure.dart';
+import '../../core/widgets/hover_poster_card.dart';
 import '../../core/widgets/pager_bar.dart';
 import '../../core/widgets/ratio_cover.dart';
 import '../../core/widgets/shimmer_loader.dart';
@@ -37,46 +37,25 @@ class GameCard extends StatelessWidget {
     if (heroTag != null) {
       image = Hero(tag: heroTag!, child: image);
     }
-    return Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        hoverColor: cs.primary.withValues(alpha: 0.05),
-        focusColor: cs.primary.withValues(alpha: 0.12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-                child: Container(
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
-              ),
-              foregroundDecoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                    color: cs.outlineVariant.withValues(alpha: 0.45)),
-              ),
-              child: image,
-            )),
-            const SizedBox(height: 8),
-            SizedBox(
-              height: MediaQuery.textScalerOf(context).scale(13) / 13 * 38,
-              child: Text(
-                game.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                    height: 1.45,
-                    color: cs.onSurface),
-              ),
-            ),
-          ],
+    return HoverPosterCard(
+      onTap: onTap,
+      cover: image,
+      captions: [
+        const SizedBox(height: 8),
+        SizedBox(
+          height: MediaQuery.textScalerOf(context).scale(13) / 13 * 38,
+          child: Text(
+            game.title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                height: 1.45,
+                color: cs.onSurface),
+          ),
         ),
-      ),
+      ],
     );
   }
 
@@ -214,29 +193,13 @@ class _GameHomePageState extends ConsumerState<GameHomePage> {
             id: key,
             index: sourceIndex * 10000 + _optionIndex * 100 + _page,
             child: async.when(
-              loading: () => LayoutBuilder(builder: (context, constraints) {
-                final columns = gameGridColumnsFor(constraints.maxWidth);
-                final cellW =
-                    gameGridCellWidth(constraints.maxWidth, columns: columns);
-                final mobileCellW = constraints.maxWidth - 32;
-                final mobileAspect =
-                    mobileCellW / (mobileCellW * 2 / 3 + gameGridTitleExtent);
-                return ShimmerLoader(
-                    crossAxisCount: columns,
-                    mobileColumns: 1,
-                    itemCount: 8,
-                    aspectRatio: isDesktop
-                        ? cellW /
-                            gameGridCellExtent(constraints.maxWidth,
-                                columns: columns)
-                        : mobileAspect,
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 24));
-              }),
-              error: (_, __) => EmptyState(
-                icon: Icons.cloud_off_rounded,
-                message: '加载失败',
-                actionLabel: '重试',
-                onAction: () => ref.invalidate(gameBrowseProvider(key)),
+              loading: () => ShimmerLoader(
+                builder: (_, itemBuilder) =>
+                    GameCatalogGrid(itemCount: 8, itemBuilder: itemBuilder),
+              ),
+              error: (error, _) => LoadFailure(
+                error: error,
+                onRetry: () => ref.invalidate(gameBrowseProvider(key)),
               ),
               data: (list) => _grid(list.items),
             ),
@@ -259,44 +222,21 @@ class _GameHomePageState extends ConsumerState<GameHomePage> {
     if (items.isEmpty) {
       return const EmptyState(icon: Icons.games_rounded, message: '暂无内容');
     }
-    return LayoutBuilder(builder: (context, constraints) {
-      Widget gameCell(BuildContext context, int i) => GameCard(
-            game: items[i],
-            heroTag: 'game_${_sourceId}_${items[i].id}',
-            onTap: () => Navigator.push(
-              context,
-              smoothRoute(GameDetailPage(
-                sourceKey: _sourceId,
-                gameId: items[i].id,
-                title: items[i].title,
-                cover: items[i].coverUrl,
-              )),
-            ),
-          );
-      if (isDesktop) {
-        final columns = gameGridColumnsFor(constraints.maxWidth);
-        final scale = MediaQuery.textScalerOf(context).scale(13) / 13;
-        return GridView.builder(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: columns,
-              mainAxisSpacing: 20,
-              crossAxisSpacing: gameGridSpacing,
-              mainAxisExtent: gameGridCellExtent(constraints.maxWidth,
-                  columns: columns, textScale: scale)),
-          itemCount: items.length,
-          itemBuilder: gameCell,
-        );
-      }
-      return AdaptiveGridView(
-        itemCount: items.length,
-        mobileColumns: 1,
-        mobileTitleExtent:
-            38 * MediaQuery.textScalerOf(context).scale(13) / 13 + 8,
-        mobileCoverRatio: 3 / 2,
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-        itemBuilder: gameCell,
-      );
-    });
+    return GameCatalogGrid(
+      itemCount: items.length,
+      itemBuilder: (context, i) => GameCard(
+        game: items[i],
+        heroTag: 'game_${_sourceId}_${items[i].id}',
+        onTap: () => Navigator.push(
+          context,
+          smoothRoute(GameDetailPage(
+            sourceKey: _sourceId,
+            gameId: items[i].id,
+            title: items[i].title,
+            cover: items[i].coverUrl,
+          )),
+        ),
+      ),
+    );
   }
 }

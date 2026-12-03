@@ -4,7 +4,7 @@ class ManHuaGui extends ComicSource {
 
   key = "ManHuaGui";
 
-  version = "1.2.1";
+  version = "1.2.2";
 
   minAppVersion = "1.4.0";
 
@@ -625,7 +625,7 @@ class ManHuaGui extends ComicSource {
       //   ` 加载分类漫画: ${area} | ${genre} | ${age} | ${status}`
       // );
       // 字符串之间用“_”连接，空字符串除外
-      let params = [area, genre, age, status].filter((e) => e != "").join("_");
+      let params = [area, genre, age, status].filter(Boolean).join("_");
 
       let url = `${this.baseUrl}/list/${params}/${sort}_p${page}.html`;
 
@@ -1302,6 +1302,17 @@ class ManHuaGui extends ComicSource {
      * @returns {Object} 跳转操作
      */
     onClickTag: (namespace, tag) => {
+      if (namespace === "地区") {
+        const region = tag.replace(/漫画$/, "");
+        const option = this.categoryComics.optionList[0].options.find(
+          (entry) => entry.endsWith("-" + region)
+        );
+        if (option) {
+          return { action: "category", keyword: tag, param: "", options: [
+            option.split("-")[0], "", "", "index"
+          ] };
+        }
+      }
       // 点击类型标签时，跳转到对应的分类页面
       if (namespace === "类型") {
         // 根据标签查找对应的参数值

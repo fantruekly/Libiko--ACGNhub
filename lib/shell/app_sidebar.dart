@@ -3,6 +3,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/widgets/glass_surface.dart';
 
+const _itemHeight = 50.0;
+const _itemGap = 6.0;
+const _itemRadius = BorderRadius.all(Radius.circular(12));
+
 class SidebarState extends ChangeNotifier {
   bool _collapsed = false;
   bool _disposed = false;
@@ -64,6 +68,8 @@ class AppSidebar extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context) ||
+        MediaQuery.accessibleNavigationOf(context);
     return SizedBox(
       width: width,
       child: GlassSurface(
@@ -82,17 +88,49 @@ class AppSidebar extends StatelessWidget {
                 child: Text('内容库',
                     style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
               ),
-              ...List.generate(
-                _items.length,
-                (i) => Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: _SidebarItem(
-                    icon: _items[i].$1,
-                    label: _items[i].$2,
-                    selected: selectedIndex == i,
-                    onTap: () => onChanged(i),
+              Stack(
+                children: [
+                  if (selectedIndex >= 0 && selectedIndex < _items.length)
+                    AnimatedPositioned(
+                      key: const ValueKey('sidebar-selection-position'),
+                      top: selectedIndex * (_itemHeight + _itemGap),
+                      left: 0,
+                      right: 0,
+                      height: _itemHeight,
+                      duration: reduceMotion
+                          ? Duration.zero
+                          : const Duration(milliseconds: 260),
+                      curve: Curves.easeInOutCubic,
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          key: const ValueKey('sidebar-selection'),
+                          decoration: BoxDecoration(
+                            color: Color.lerp(cs.secondaryContainer, cs.primary,
+                                    dark ? 0.10 : 0.06)!
+                                .withValues(alpha: 0.88),
+                            borderRadius: _itemRadius,
+                            border: Border.all(
+                                color: cs.primary.withValues(alpha: 0.18)),
+                          ),
+                        ),
+                      ),
+                    ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < _items.length; i++)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: _itemGap),
+                          child: _SidebarItem(
+                            icon: _items[i].$1,
+                            label: _items[i].$2,
+                            selected: selectedIndex == i,
+                            onTap: () => onChanged(i),
+                          ),
+                        ),
+                    ],
                   ),
-                ),
+                ],
               ),
               if (onRecentTap != null) ...[
                 const Padding(
@@ -145,7 +183,9 @@ class _SidebarItemState extends State<_SidebarItem> {
     final cs = Theme.of(context).colorScheme;
     final reduceMotion = MediaQuery.disableAnimationsOf(context) ||
         MediaQuery.accessibleNavigationOf(context);
-    final foreground = widget.selected ? cs.primary : cs.onSurfaceVariant;
+    final duration =
+        reduceMotion ? Duration.zero : const Duration(milliseconds: 180);
+    final selection = widget.selected ? 1.0 : 0.0;
     return Semantics(
       label: widget.label,
       button: true,
@@ -154,48 +194,55 @@ class _SidebarItemState extends State<_SidebarItem> {
       child: ExcludeSemantics(
         child: AnimatedContainer(
           key: ValueKey('sidebar-bg-${widget.label}'),
-          duration:
-              reduceMotion ? Duration.zero : const Duration(milliseconds: 180),
+          duration: duration,
           curve: Curves.easeOutCubic,
           decoration: BoxDecoration(
-            color: widget.selected
-                ? cs.secondaryContainer
-                : _hovered
-                    ? cs.onSurface.withValues(alpha: 0.05)
-                    : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-                color: widget.selected
-                    ? cs.primary.withValues(alpha: 0.12)
-                    : Colors.transparent),
+            color: _hovered && !widget.selected
+                ? cs.primary.withValues(alpha: 0.035)
+                : Colors.transparent,
+            borderRadius: _itemRadius,
           ),
           child: Material(
             color: Colors.transparent,
             child: InkWell(
               onTap: widget.onTap,
               onHover: (value) => setState(() => _hovered = value),
-              borderRadius: BorderRadius.circular(12),
-              focusColor: cs.primary.withValues(alpha: 0.12),
+              borderRadius: _itemRadius,
+              splashFactory: NoSplash.splashFactory,
+              highlightColor: Colors.transparent,
+              focusColor: cs.primary.withValues(alpha: 0.10),
               hoverColor: Colors.transparent,
               child: SizedBox(
-                height: 48,
+                height: _itemHeight,
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  child: Row(children: [
-                    Icon(widget.icon, size: 20, color: foreground),
-                    const SizedBox(width: 12),
-                    Expanded(
-                        child: Text(widget.label,
+                  padding: const EdgeInsets.symmetric(horizontal: 15),
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween(begin: selection, end: selection),
+                    duration: duration,
+                    curve: Curves.easeOutCubic,
+                    builder: (context, progress, _) {
+                      final foreground =
+                          Color.lerp(cs.onSurfaceVariant, cs.primary, progress);
+                      return Row(children: [
+                        Icon(widget.icon, size: 20, color: foreground),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            widget.label,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                                fontSize: 13,
-                                height: 1.4,
-                                fontWeight: widget.selected
-                                    ? FontWeight.w600
-                                    : FontWeight.w500,
-                                color: foreground))),
-                  ]),
+                              fontSize: 13,
+                              height: 1.4,
+                              fontWeight: FontWeight.lerp(
+                                  FontWeight.w500, FontWeight.w600, progress),
+                              color: foreground,
+                            ),
+                          ),
+                        ),
+                      ]);
+                    },
+                  ),
                 ),
               ),
             ),

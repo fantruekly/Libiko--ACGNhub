@@ -6,7 +6,7 @@ class Komiic extends ComicSource {
     // 唯一标识符
     key = "Komiic"
 
-    version = "1.0.3"
+    version = "1.0.4"
 
     minAppVersion = "1.0.0"
 
@@ -94,6 +94,8 @@ class Komiic extends ComicSource {
                 subTitle: author,
                 cover: comic.imageUrl,
                 tags: tags,
+                authors: comic.authors,
+                categories: comic.categories,
                 description: description,
                 updateTime: formatedTime
             }
@@ -176,6 +178,20 @@ class Komiic extends ComicSource {
     /// 分类漫画页面, 即点击分类标签后进入的页面
     categoryComics = {
         load: async (category, param, options, page) => {
+          if (param?.startsWith("author:")) {
+              const result = await this.queryComics({
+                  operationName: "getComicsByAuthor",
+                  variables: {authorId: param.slice("author:".length)},
+                  query: `query getComicsByAuthor($authorId: ID!) {
+                      getComicsByAuthor(authorId: $authorId) {
+                          id title imageUrl dateUpdated
+                          authors { id name }
+                          categories { id name }
+                      }
+                  }`
+              });
+              return {comics: result.comics, maxPage: 1};
+          }
           let variables = {
               pagination: {
                   limit: 30,
@@ -361,6 +377,15 @@ class Komiic extends ComicSource {
 
     /// 单个漫画相关
     comic = {
+        onClickTag: (namespace, tag, value) => {
+            if (namespace === "作者" && value) {
+                return {action: "category", keyword: tag, param: `author:${value}`};
+            }
+            if (namespace === "标签" && value) {
+                return {action: "category", keyword: tag, param: value};
+            }
+            return null;
+        },
         // 加载漫画信息
         loadInfo: async (id) => {
             let json1 = await this.queryJson({ "operationName": "recommendComicById", "variables": { "comicId": id }, "query": "query recommendComicById($comicId: ID!) {\n  recommendComicById(comicId: $comicId)\n}" })
@@ -405,7 +430,9 @@ class Komiic extends ComicSource {
                 getChapter.call()
             ])
 
-            let info = results[0].comics.pop()
+            let info = results[0].comics.find(comic => String(comic.id) === String(id));
+            if (!info) throw new Error("Comic details were not returned");
+            const toTag = ({name, id}) => ({label: name, value: id});
 
             return {
                 // string 标题
@@ -414,12 +441,12 @@ class Komiic extends ComicSource {
                 cover: info.cover,
                 // map<string, string[]> 标签
                 tags: {
-                    "作者": [info.subTitle],
-                    "标签": info.tags
+                    "作者": info.authors.map(toTag),
+                    "标签": info.categories.map(toTag)
                 },
                 // map<string, string>?, key为章节id, value为章节名称
                 chapters: results[1],
-                recommend: results[0].comics,
+                recommend: results[0].comics.filter(comic => comic !== info),
                 updateTime: info.updateTime,
             }
         },

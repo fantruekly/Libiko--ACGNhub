@@ -46,6 +46,7 @@ class _WindowControlsState extends State<WindowControls> with WindowListener {
     if (!isDesktop) return const SizedBox.shrink();
     return Row(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         WindowButton(
           icon: Icons.remove_rounded,

@@ -5,6 +5,8 @@ import 'marquee_text.dart';
 
 /// A tonal action button used for chapter / episode lists.
 class PillButton extends StatelessWidget {
+  static const height = 40.0;
+
   final String label;
   final VoidCallback onTap;
 
@@ -22,7 +24,7 @@ class PillButton extends StatelessWidget {
         hoverColor: cs.primary.withValues(alpha: 0.12),
         child: Container(
           width: double.infinity,
-          height: 40,
+          height: height,
           alignment: Alignment.center,
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: MarqueeText(

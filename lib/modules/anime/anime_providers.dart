@@ -10,3 +10,8 @@ final animeFeedProvider =
     FutureProvider.family<List<Work>, AnimeFeed>((ref, feed) {
   return ref.watch(metadataServiceProvider).feed(feed);
 });
+
+final cachedAnimeFeedProvider =
+    FutureProvider.autoDispose.family<List<Work>?, AnimeFeed>((ref, feed) {
+  return ref.watch(metadataServiceProvider).readCachedFeed(feed);
+});

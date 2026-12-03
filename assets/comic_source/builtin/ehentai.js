@@ -7,7 +7,7 @@ class Ehentai extends ComicSource {
     // unique id of the source
     key = "ehentai"
 
-    version = "1.2.0"
+    version = "1.2.2"
 
     minAppVersion = "1.5.3"
 
@@ -485,9 +485,11 @@ class Ehentai extends ComicSource {
          * @returns {Promise<{comics: Comic[], maxPage: number}>}
          */
         loadNext: async (keyword, options, next) => {
-            let category = JSON.parse(options[0]);
-            let stars = options[1];
-            let language = options[2];
+            let category = options?.[0] == null
+                ? this.search.optionList[0].default
+                : JSON.parse(options[0]);
+            let stars = options?.[1];
+            let language = options?.[2];
             let fcats = 1023
             if (!Array.isArray(category)) {
                 category = [category];
@@ -1373,13 +1375,13 @@ class Ehentai extends ComicSource {
                     }
                 };
             }
-            if(tag.includes(' ')) {
-                tag = `"${tag}"`
-            }
+            const term = namespace === "uploader"
+                ? (tag.includes(' ') ? `"${tag}"` : tag)
+                : `${tag.replaceAll(" ", "_")}$`;
             return {
                 // 'search' or 'category'
                 action: 'search',
-                keyword: `${namespace}:${tag}`,
+                keyword: `${namespace}:${term}`,
                 // {string?} only for category action
                 param: null,
             }

@@ -10,6 +10,8 @@ import '../../core/services/cache_manager.dart';
 import '../../core/widgets/adaptive_grid.dart';
 import '../../core/widgets/content_panel.dart';
 import '../../core/widgets/empty_state.dart';
+import '../../core/widgets/hover_poster_card.dart';
+import '../../core/widgets/load_failure.dart';
 import '../../core/widgets/chip_bar.dart';
 import '../../core/widgets/chip_nav.dart';
 import '../../core/widgets/pager_bar.dart';
@@ -19,7 +21,7 @@ import '../../core/widgets/shimmer_loader.dart';
 import '../../core/widgets/slide_switcher.dart';
 import '../../core/widgets/smooth_route.dart';
 import '../../core/widgets/tab_strip.dart';
-import 'comic_account_dialog.dart';
+import 'comic_load_failure.dart';
 import 'comic_detail_page.dart';
 import 'comic_providers.dart';
 import 'comic_reader_page.dart';
@@ -95,12 +97,10 @@ class _DiscoverTabState extends ConsumerState<_DiscoverTab>
     final sourcesAsync = ref.watch(comicSourcesProvider);
 
     return sourcesAsync.when(
-      loading: () => const ShimmerLoader(crossAxisCount: 6),
-      error: (_, __) => EmptyState(
-        icon: Icons.cloud_off_rounded,
-        message: '加载失败',
-        actionLabel: '重试',
-        onAction: () => ref.invalidate(allComicSourcesProvider),
+      loading: _comicGridPlaceholder,
+      error: (error, _) => LoadFailure(
+        error: error,
+        onRetry: () => ref.invalidate(allComicSourcesProvider),
       ),
       data: (sources) {
         if (sources.isEmpty) {
@@ -263,39 +263,13 @@ class _DiscoverTabState extends ConsumerState<_DiscoverTab>
             id: (source.key, section, part, _page),
             index: sourceIndex * 1000000 + section * 10000 + part * 100 + _page,
             child: async.when(
-              loading: () => const ShimmerLoader(
-                crossAxisCount: 6,
-                mobileTitleExtent: 48,
-                itemCount: 12,
-                padding: EdgeInsets.fromLTRB(16, 8, 16, 24),
-              ),
-              error: (_, __) {
+              loading: _comicGridPlaceholder,
+              error: (error, _) {
                 _lastPage = null;
-                final needsLogin = source.requireLogin;
-                final logged = !needsLogin ||
-                    (ref.watch(comicLoginProvider(source.key)).valueOrNull ??
-                        false);
-                if (needsLogin && !logged) {
-                  return EmptyState(
-                    icon: Icons.lock_outline_rounded,
-                    message: '该源需要登录',
-                    actionLabel: '去登录',
-                    onAction: () async {
-                      await showDialog<void>(
-                        context: context,
-                        builder: (_) => ComicAccountDialog(source: source),
-                      );
-                      ref.invalidate(comicLoginProvider(source.key));
-                      ref.invalidate(comicExploreProvider(
-                          (source.key, section, part, _page)));
-                    },
-                  );
-                }
-                return EmptyState(
-                  icon: Icons.cloud_off_rounded,
-                  message: '加载失败',
-                  actionLabel: '重试',
-                  onAction: () {
+                return ComicLoadFailure(
+                  source: source,
+                  error: error,
+                  onRetry: () {
                     clearExploreCache(source.key, section);
                     ref.invalidate(comicSourcePageProvider);
                     ref.invalidate(
@@ -313,7 +287,7 @@ class _DiscoverTabState extends ConsumerState<_DiscoverTab>
                 }
                 return _comicGrid(
                   count: data.comics.length,
-                  itemBuilder: (i) => ComicCard(
+                  itemBuilder: (_, i) => ComicCard(
                     title: data.comics[i].title,
                     cover: data.comics[i].cover,
                     heroTag: 'comic_${source.key}_${data.comics[i].id}',
@@ -360,7 +334,7 @@ class _FavoritesTab extends ConsumerWidget {
     }
     return _comicGrid(
       count: favorites.length,
-      itemBuilder: (i) => ComicCard(
+      itemBuilder: (_, i) => ComicCard(
         title: favorites[i].title,
         cover: favorites[i].cover,
         heroTag: 'comic_${favorites[i].sourceKey}_${favorites[i].comicId}',
@@ -515,9 +489,14 @@ Future<void> _confirmClear(BuildContext context, WidgetRef ref) async {
   await ref.read(comicHistoryProvider.notifier).clear();
 }
 
+Widget _comicGridPlaceholder() => ShimmerLoader(
+      builder: (_, itemBuilder) =>
+          _comicGrid(count: 12, itemBuilder: itemBuilder),
+    );
+
 Widget _comicGrid({
   required int count,
-  required Widget Function(int) itemBuilder,
+  required IndexedWidgetBuilder itemBuilder,
 }) {
   return AdaptiveGridView(
     responsiveColumns: true,
@@ -525,7 +504,7 @@ Widget _comicGrid({
     itemCount: count,
     mobileColumns: mobilePosterColumns,
     padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-    itemBuilder: (_, i) => itemBuilder(i),
+    itemBuilder: itemBuilder,
   );
 }
 
@@ -556,6 +535,7 @@ String _relativeTime(DateTime time) {
 
 class ComicCard extends StatelessWidget {
   final String title;
+  final String? sourceLabel;
   final String? cover;
   final String? heroTag;
   final VoidCallback? onTap;
@@ -563,6 +543,7 @@ class ComicCard extends StatelessWidget {
   const ComicCard({
     super.key,
     required this.title,
+    this.sourceLabel,
     this.cover,
     this.heroTag,
     this.onTap,
@@ -583,33 +564,41 @@ class ComicCard extends StatelessWidget {
       image = Hero(tag: heroTag!, child: image);
     }
 
-    return Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        hoverColor: cs.primary.withValues(alpha: 0.05),
-        focusColor: cs.primary.withValues(alpha: 0.12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-                child: Container(
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
-              ),
-              foregroundDecoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                    color: cs.outlineVariant.withValues(alpha: 0.45)),
-              ),
-              child: image,
-            )),
-            PosterTitle(title),
-          ],
-        ),
-      ),
+    return HoverPosterCard(
+      onTap: onTap,
+      captions: [PosterTitle(title)],
+      cover: sourceLabel == null
+          ? image
+          : Stack(
+              fit: StackFit.expand,
+              children: [
+                image,
+                Positioned(
+                  left: 6,
+                  right: 6,
+                  bottom: 6,
+                  child: Align(
+                    alignment: Alignment.bottomLeft,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: cs.surface.withValues(alpha: 0.92),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
+                        child: Text(
+                          sourceLabel!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.labelSmall,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
     );
   }
 

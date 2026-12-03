@@ -36,6 +36,20 @@ class _Video implements VideoSource {
 }
 
 void main() {
+  test(
+      'classifies explicit source errors without guessing from incidental text',
+      () {
+    SourceFailureKind kind(String message) =>
+        classifySourceFailure(StateError(message));
+    expect(kind('Invalid status code: 401'), SourceFailureKind.authentication);
+    expect(kind('HTTP 403'), SourceFailureKind.restricted);
+    expect(kind('Invalid Status Code 503'), SourceFailureKind.unavailable);
+    expect(kind('HTTP 504'), SourceFailureKind.timeout);
+    expect(kind('DioException [receive timeout]'), SourceFailureKind.timeout);
+    expect(kind('SyntaxError: invalid JSON'), SourceFailureKind.parsing);
+    expect(
+        kind('Unable to load /comic/401/timeout'), SourceFailureKind.unknown);
+  });
   test('a local Windows engine failure does not penalize a remote source',
       () async {
     final repo =

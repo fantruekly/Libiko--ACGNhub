@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../models/work.dart';
 import 'metadata_provider.dart';
 
-class JikanProvider implements MetadataProvider {
+class JikanProvider implements AnimeTagSearchProvider {
   static const perPage = 25;
   static const _weekdays = [
     'monday',
@@ -16,6 +16,7 @@ class JikanProvider implements MetadataProvider {
   ];
 
   final Dio _dio;
+  Map<String, int>? _genres;
 
   JikanProvider({Dio? dio})
       : _dio = dio ??
@@ -54,6 +55,34 @@ class JikanProvider implements MetadataProvider {
       'page': page,
     });
     return parseList(res.data);
+  }
+
+  @override
+  Future<AnimeTagPage> searchByTag(String tag, {int page = 1}) async {
+    if (_genres == null) {
+      final res = await _dio.get('/genres/anime', queryParameters: {
+        'filter': 'genres',
+      });
+      final entries = (res.data as Map<String, dynamic>)['data'] as List;
+      _genres = {
+        for (final entry in entries.whereType<Map>())
+          if (entry['name'] is String && entry['mal_id'] is int)
+            (entry['name'] as String).toLowerCase(): entry['mal_id'] as int,
+      };
+    }
+    final genre = _genres![tag.toLowerCase()];
+    if (genre == null) return const AnimeTagPage([], hasNextPage: false);
+    final res = await _dio.get('/anime', queryParameters: {
+      'genres': genre,
+      'sfw': true,
+      'order_by': 'members',
+      'sort': 'desc',
+      'limit': perPage,
+      'page': page,
+    });
+    final body = res.data as Map<String, dynamic>;
+    return AnimeTagPage(parseList(body),
+        hasNextPage: body['pagination']?['has_next_page'] == true);
   }
 
   @override

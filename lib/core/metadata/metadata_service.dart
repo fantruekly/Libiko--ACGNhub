@@ -84,6 +84,9 @@ class MetadataService {
     }
   }
 
+  Future<List<Work>?> readCachedFeed(AnimeFeed feed) =>
+      _readList('feed:${feed.name}:1');
+
   Future<List<Work>> search(String keyword, {int page = 1}) async {
     final key = 'search:$keyword:$page';
     try {
@@ -93,6 +96,54 @@ class MetadataService {
     } catch (_) {
       final cached = await _readList(key);
       if (cached != null) return cached;
+      rethrow;
+    }
+  }
+
+  Future<AnimeTagPage> searchByTag(String tag,
+      {required String sourceId, int page = 1}) async {
+    final label = tag.trim();
+    if (label.isEmpty) return const AnimeTagPage([], hasNextPage: false);
+    // A genre or user tag belongs to the catalog that supplied it.
+    final provider = switch (sourceId) {
+      'anilist' => anilist,
+      'jikan' => jikan,
+      _ => bangumi,
+    };
+    if (provider is! AnimeTagSearchProvider) {
+      throw StateError('Tag search is unavailable for ${provider.id}');
+    }
+    final key = 'animeTag:${provider.id}:$page:$label';
+    try {
+      final result = await _run(
+        key,
+        (_) => provider.searchByTag(label, page: page),
+        providers: [provider],
+      );
+      _persist(
+          key,
+          jsonEncode({
+            'works': result.works.map((work) => work.toJson()).toList(),
+            'hasNextPage': result.hasNextPage,
+          }));
+      return result;
+    } catch (_) {
+      final raw = await _readRaw(key);
+      if (raw != null) {
+        try {
+          final cached = jsonDecode(raw);
+          final entries = cached is List ? cached : cached['works'] as List;
+          final works = entries
+              .map((entry) => Work.fromJson(entry as Map<String, dynamic>))
+              .toList();
+          return AnimeTagPage(works,
+              hasNextPage: cached is List
+                  ? works.isNotEmpty
+                  : cached['hasNextPage'] == true);
+        } catch (_) {
+          // A damaged cache must not hide the network failure.
+        }
+      }
       rethrow;
     }
   }
@@ -131,17 +182,19 @@ class MetadataService {
     }
   }
 
-  Future<T> _run<T>(String key, Future<T> Function(MetadataProvider) op) async {
+  Future<T> _run<T>(String key, Future<T> Function(MetadataProvider) op,
+      {List<MetadataProvider>? providers}) async {
     final cached = _cache[key];
     if (cached != null && _now().difference(cached.at) < _cacheTtl) {
       return cached.value as T;
     }
 
-    var order = _providers.where((p) {
+    final candidates = providers ?? _providers;
+    var order = candidates.where((p) {
       final until = _disabledUntil[p.id];
       return until == null || !_now().isBefore(until);
     }).toList();
-    if (order.isEmpty) order = List.of(_providers);
+    if (order.isEmpty) order = candidates;
 
     Object? lastError;
     for (final provider in order) {
@@ -160,7 +213,8 @@ class MetadataService {
         }
       }
     }
-    throw Exception('All metadata providers failed: $lastError');
+    if (lastError != null) throw lastError;
+    throw StateError('No metadata provider available');
   }
 
   Future<T> _withRetry<T>(Future<T> Function() op) async {

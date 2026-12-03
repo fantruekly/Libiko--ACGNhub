@@ -169,7 +169,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     try {
       final info = await PackageInfo.fromPlatform();
       if (mounted) {
-        setState(() => _version = 'v${info.version} (${info.buildNumber})');
+        setState(() => _version = 'v${info.version}');
       }
     } catch (_) {}
   }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -55,14 +57,19 @@ Widget _page(
         double scale = 1,
         ThemeData? theme,
         NavigatorObserver? observer,
-        MetadataService? service}) =>
+        MetadataService? service,
+        Future<List<Work>>? loading,
+        List<Work>? cached}) =>
     ProviderScope(
         overrides: [
           watchHistoryProvider.overrideWith(() => _History(history)),
-          animeFeedProvider(AnimeFeed.trending)
-              .overrideWith((ref) async => works),
+          animeFeedProvider(AnimeFeed.trending).overrideWith(
+              (ref) async => loading == null ? works : await loading),
           animeFeedProvider(AnimeFeed.season)
               .overrideWith((ref) async => seasonWorks ?? works),
+          if (cached != null)
+            cachedAnimeFeedProvider(AnimeFeed.trending)
+                .overrideWith((ref) async => cached),
           if (service != null)
             metadataServiceProvider.overrideWithValue(service),
         ],
@@ -76,6 +83,50 @@ Widget _page(
             home: const Scaffold(body: AnimeHomePage())));
 
 void main() {
+  testWidgets('cached anime remains visible while a slow feed can still finish',
+      (tester) async {
+    final request = Completer<List<Work>>();
+    await tester.pumpWidget(_page(
+      loading: request.future,
+      cached: [_work('cached', title: '上次结果')],
+    ));
+    await tester.pump();
+    expect(find.text('上次结果'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 12));
+    expect(find.text('本次加载较慢，仍在等待结果…'), findsOneWidget);
+    expect(find.text('上次结果'), findsOneWidget);
+    expect(find.text('源站请求已超时，可以重试'), findsNothing);
+    request.complete([_work('fresh', title: '本次结果')]);
+    await tester.pumpAndSettle();
+    expect(find.text('本次结果'), findsOneWidget);
+    expect(find.text('本次加载较慢，仍在等待结果…'), findsNothing);
+  });
+  testWidgets('feed placeholders share card dimensions and grid origin',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1260, 800);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final loading = Completer<List<Work>>();
+    await tester.pumpWidget(_page(loading: loading.future, scale: 1.5));
+    final placeholder = find
+        .descendant(
+            of: find.byType(SliverGrid), matching: find.byType(AnimatedBuilder))
+        .first;
+    final wide = tester.getSize(placeholder);
+    tester.view.physicalSize = const Size(800, 800);
+    await tester.pump();
+    final loadingSize = tester.getSize(placeholder);
+    final loadingOrigin = tester.getTopLeft(placeholder);
+    expect(loadingSize, isNot(wide));
+
+    loading.complete([_work('1')]);
+    await tester.pumpAndSettle();
+    final card = find.byType(WorkCard).first;
+    expect(tester.getSize(card), loadingSize);
+    expect(tester.getTopLeft(card), loadingOrigin);
+  });
+
   testWidgets('anime opens trending first and can switch to the season feed',
       (tester) async {
     await tester.pumpWidget(_page(

@@ -7,6 +7,7 @@ import 'novel_source.dart';
 
 const String linovelibBaseUrl = 'https://www.linovelib.com';
 const String linovelibMobileBaseUrl = 'https://w.linovelib.com';
+const String _linovelibCatalogBaseUrl = 'https://www.bilinovel.net';
 const String linovelibUserAgent =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
     '(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
@@ -39,7 +40,8 @@ Novel? _novelFromBookLi(dom.Element li) {
   final id = novelIdFromHref(titleA?.attributes['href']);
   if (titleA == null || id == null) return null;
   final img = li.querySelector('div.imgbox img');
-  final cover = _absUrl(img?.attributes['data-original'] ?? img?.attributes['src']);
+  final cover =
+      _absUrl(img?.attributes['data-original'] ?? img?.attributes['src']);
   final author = _textOf(li.querySelector('a.author'));
   final cate = _textOf(li.querySelector('a.cate'));
   final tags = <String>[];
@@ -130,6 +132,16 @@ bool mobileHasNextPage(String html, int page) {
   return page < max;
 }
 
+Map<String, int> parseLinovelibTagIds(String html) {
+  final doc = html_parser.parse(html);
+  return {
+    for (final link in doc.querySelectorAll('a[data-filter-type="tagid"]'))
+      if (int.tryParse(link.attributes['data-filter-value'] ?? '')
+          case final int id when id > 0 && _textOf(link).isNotEmpty)
+        _textOf(link): id,
+  };
+}
+
 List<NovelSection> parseHome(String html) {
   final doc = html_parser.parse(html);
   final sections = <NovelSection>[];
@@ -156,7 +168,8 @@ List<Novel> parseRankRows(String html) {
     final id = novelIdFromHref(bookA?.attributes['href']);
     if (bookA == null || id == null) continue;
     final img = row.querySelector('div.rank_i_bcount img');
-    final cover = _absUrl(img?.attributes['data-original'] ?? img?.attributes['src']);
+    final cover =
+        _absUrl(img?.attributes['data-original'] ?? img?.attributes['src']);
     final author = _textOf(row.querySelector('a.rank_i_l_a_author'));
     final rank = int.tryParse(_textOf(row.querySelector('div.rank_i_num')));
     final cate = _textOf(row.querySelector('a.rank_i_l_a_category'));
@@ -233,10 +246,13 @@ Novel parseNovelDetailHeader(String html, String id) {
   final cover =
       _absUrl(img?.attributes['data-original'] ?? img?.attributes['src']);
   final author = _metaContent(doc, 'og:novel:author');
-  final tags = _metaContent(doc, 'og:novel:tags')
-      .split(RegExp(r'\s+'))
-      .where((e) => e.isNotEmpty)
-      .toList();
+  final tags = {
+    ..._metaContent(doc, 'og:novel:tags').split(RegExp(r'\s+')),
+    for (final link in doc.querySelectorAll('a.btn-line-gray[href^="/wenku/"]'))
+      if (RegExp(r'^/wenku/lastupdate_[1-9]\d*_')
+          .hasMatch(link.attributes['href'] ?? ''))
+        _textOf(link),
+  }..remove('');
   final status = _metaContent(doc, 'og:novel:status');
   var summary = _textOf(doc.querySelector('div.book-dec'));
   if (summary.isEmpty) summary = _metaContent(doc, 'description');
@@ -245,7 +261,7 @@ Novel parseNovelDetailHeader(String html, String id) {
     title: title,
     author: author.isEmpty ? null : author,
     coverUrl: cover.isEmpty ? null : cover,
-    tags: tags,
+    tags: tags.toList(),
     summary: summary.isEmpty ? null : summary,
     extra: {
       'url': '$linovelibBaseUrl/novel/$id.html',
@@ -337,7 +353,7 @@ Future<NovelChapter> fetchChapterPages({
   return NovelChapter(title: first.title, blocks: blocks);
 }
 
-class LinovelibSource implements NovelSource {
+class LinovelibSource extends NovelSource {
   LinovelibSource({Dio? dio})
       : _dio = dio ??
             Dio(BaseOptions(
@@ -354,6 +370,7 @@ class LinovelibSource implements NovelSource {
             ));
 
   final Dio _dio;
+  Future<Map<String, int>>? _tagIds;
 
   @override
   String get id => 'linovelib';
@@ -477,14 +494,56 @@ class LinovelibSource implements NovelSource {
     return parseSearchResults(html);
   }
 
+  Future<Map<String, int>> _loadTagIds() async {
+    try {
+      final html = await _getUrl('$_linovelibCatalogBaseUrl/wenku/');
+      final tags = parseLinovelibTagIds(html);
+      if (tags.isEmpty) throw const FormatException('哔哩轻小说标签索引为空');
+      return tags;
+    } catch (_) {
+      _tagIds = null;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<NovelList> searchByTag(String tag, {int page = 1}) async {
+    final ids = await (_tagIds ??= _loadTagIds());
+    final id = ids[tag.trim()];
+    if (id == null) {
+      return NovelList(items: const [], page: page, hasMore: false);
+    }
+    final html = await _getUrl(
+        '$_linovelibCatalogBaseUrl/wenku/lastupdate_${id}_0_0_0_0_0_0_${page}_0.html');
+    return NovelList(
+      items: parseMobileBookList(html),
+      page: page,
+      hasMore: mobileHasNextPage(html, page),
+    );
+  }
+
   static String detailPath(String id) => '/novel/$id.html';
 
   static String catalogPath(String id) => '/novel/$id/catalog';
 
   @override
   Future<NovelDetail> detail(String id) async {
-    final pages =
-        await Future.wait([_get(detailPath(id)), _get(catalogPath(id))]);
+    final paths = [detailPath(id), catalogPath(id)];
+    final List<String> pages;
+    try {
+      pages = await Future.wait(paths.map(_get));
+    } on DioException catch (error) {
+      if (error.response?.statusCode != 403) rethrow;
+      return _detailFromPages(
+          id,
+          await Future.wait(paths.map(
+            (path) => _getUrl('$_linovelibCatalogBaseUrl$path'),
+          )));
+    }
+    return _detailFromPages(id, pages);
+  }
+
+  NovelDetail _detailFromPages(String id, List<String> pages) {
     return NovelDetail(
       novel: parseNovelDetailHeader(pages[0], id),
       volumes: parseCatalog(pages[1], id),

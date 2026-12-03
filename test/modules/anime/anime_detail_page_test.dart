@@ -16,6 +16,7 @@ import 'package:libiko/core/video/video_source.dart';
 import 'package:libiko/core/video/video_sources.dart';
 import 'package:libiko/core/widgets/button_grid.dart';
 import 'package:libiko/core/widgets/rating_stars.dart';
+import 'package:libiko/core/widgets/tag_chip.dart';
 import 'package:libiko/core/widgets/work_card.dart';
 import 'package:libiko/modules/anime/anime_detail_page.dart';
 import 'package:libiko/modules/anime/anime_history.dart';
@@ -38,6 +39,27 @@ class _DelayedProvider extends _FailingProvider {
   final gate = Completer<Work>();
   @override
   Future<Work> detail(Work work) => gate.future;
+}
+
+class _TagProvider extends _FailingProvider implements AnimeTagSearchProvider {
+  final tags = <String>[];
+
+  @override
+  String get id => 'anilist';
+
+  @override
+  Future<AnimeTagPage> searchByTag(String tag, {int page = 1}) async {
+    tags.add(tag);
+    return const AnimeTagPage([
+      Work(
+        id: 'tag-result',
+        sourceId: 'anilist',
+        sourceName: 'AniList',
+        type: WorkType.anime,
+        title: '同标签的动漫',
+      ),
+    ], hasNextPage: false);
+  }
 }
 
 MetadataService _offlineService() => MetadataService(
@@ -341,6 +363,44 @@ void main() {
     expect(detail.resumeRecord!.lineId, 'a');
     expect(detail.resumeRecord!.episodeKey, 'episode:2');
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('tapping a detail tag searches its own catalog', (tester) async {
+    final provider = _TagProvider();
+    final service = MetadataService(
+      bangumi: _FailingProvider(),
+      anilist: provider,
+      jikan: _FailingProvider(),
+      intervals: const {},
+    );
+    const work = Work(
+      id: 'tag-origin',
+      sourceId: 'anilist',
+      sourceName: 'AniList',
+      type: WorkType.anime,
+      title: '标签来源作品',
+      tags: ['Science Fiction'],
+    );
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        metadataServiceProvider.overrideWithValue(service),
+        videoSourcesProvider.overrideWith((ref) async => []),
+      ],
+      child: const MaterialApp(home: AnimeDetailPage(work: work)),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(TagChip, 'Science Fiction'));
+    await tester.pumpAndSettle();
+
+    expect(provider.tags, ['Science Fiction']);
+    expect(find.text('标签 · Science Fiction'), findsOneWidget);
+    expect(find.text('同标签的动漫'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TagChip, 'Science Fiction'), findsOneWidget);
   });
 
   testWidgets('shows summary and rating when present', (tester) async {

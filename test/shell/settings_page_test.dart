@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:libiko/core/storage/database.dart';
 import 'package:libiko/shell/settings_page.dart';
 import 'package:libiko/core/theme/app_theme.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -26,6 +27,21 @@ void main() {
     expect(find.text('外观'), findsOneWidget);
     expect(find.text('缓存'), findsOneWidget);
     expect(find.text('关于与更新'), findsOneWidget);
+  });
+
+  testWidgets('the displayed release omits the build number', (tester) async {
+    PackageInfo.setMockInitialValues(
+      appName: 'Libiko',
+      packageName: 'com.libiko.libiko',
+      version: '0.1.4',
+      buildNumber: '6',
+      buildSignature: '',
+    );
+    await tester.pumpWidget(
+        const ProviderScope(child: MaterialApp(home: SettingsPage())));
+    await tester.pumpAndSettle();
+    expect(find.text('v0.1.4'), findsOneWidget);
+    expect(find.text('v0.1.4 (6)'), findsNothing);
   });
 
   testWidgets('settings groups remain usable at 320px with enlarged text',

@@ -35,13 +35,26 @@ void main() {
                 find.byKey(ValueKey('sidebar-bg-$label')))
             .decoration as BoxDecoration)
         .color!;
-    expect(background('动漫').a, 1);
+    final indicator = find.byKey(const ValueKey('sidebar-selection'));
+    final animeCenter = tester.getCenter(find.text('动漫')).dy;
+    final comicCenter = tester.getCenter(find.text('漫画')).dy;
+    expect(tester.getCenter(indicator).dy, closeTo(animeCenter, 1));
+    expect(background('动漫').a, 0);
     expect(background('漫画').a, 0);
     await tester.tap(find.text('漫画'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 130));
+    expect(indicator, findsOneWidget);
+    final movingCenter = tester.getCenter(indicator).dy;
+    expect(movingCenter, greaterThan(animeCenter));
+    expect(movingCenter, lessThan(comicCenter));
+    expect(background('动漫').a, 0);
+    expect(background('漫画').a, 0);
     await tester.pumpAndSettle();
     expect(selected, 1);
     expect(background('动漫').a, 0);
-    expect(background('漫画').a, 1);
+    expect(background('漫画').a, 0);
+    expect(tester.getCenter(indicator).dy, closeTo(comicCenter, 1));
     expect(tester.widget<Text>(find.text('漫画')).style!.fontWeight,
         FontWeight.w600);
   });
@@ -67,6 +80,11 @@ void main() {
     await gesture.moveTo(tester.getCenter(find.text('漫画')));
     await tester.pumpAndSettle();
     expect(bg('漫画')!.a, greaterThan(0));
+    final ink = tester.widget<InkWell>(find
+        .ancestor(of: find.text('漫画'), matching: find.byType(InkWell))
+        .first);
+    expect(ink.splashFactory, NoSplash.splashFactory);
+    expect(ink.highlightColor, Colors.transparent);
   });
 
   testWidgets('sidebar supports keyboard activation and reduced motion',
@@ -88,8 +106,8 @@ void main() {
     expect(tapped, 0);
     expect(
         tester
-            .widget<AnimatedContainer>(
-                find.byKey(const ValueKey('sidebar-bg-动漫')))
+            .widget<AnimatedPositioned>(
+                find.byKey(const ValueKey('sidebar-selection-position')))
             .duration,
         Duration.zero);
   });

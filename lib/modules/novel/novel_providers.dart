@@ -78,24 +78,21 @@ class NovelSearchResult {
   const NovelSearchResult({required this.novel, required this.sourceKey});
 }
 
-/// 单个源搜索的超时时间，避免某个源卡住拖慢整个搜索。
-const Duration novelSearchTimeout = Duration(seconds: 10);
+typedef NovelSearchRequest = (
+  String sourceId,
+  String query,
+  bool byTag,
+  int page
+);
 
-/// 单个轻小说源的搜索结果，按源独立。
-/// 页面可据此按源渐进展示：哪个源先返回就先显示，慢的源不阻塞。
-final novelSearchSourceProvider =
-    FutureProvider.family<List<NovelSearchResult>, (String, String)>(
-        (ref, key) async {
-  final (sourceId, keyword) = key;
-  final k = keyword.trim();
-  if (k.isEmpty) return const [];
+final novelSearchPageProvider = FutureProvider.autoDispose
+    .family<NovelList, NovelSearchRequest>((ref, request) {
+  final (sourceId, query, byTag, page) = request;
   final source = ref.watch(novelSourceManagerProvider).byId(sourceId);
-  if (source == null) return const [];
-  final novels = await source.search(k).timeout(novelSearchTimeout);
-  return [
-    for (final novel in novels)
-      NovelSearchResult(novel: novel, sourceKey: sourceId),
-  ];
+  if (source == null) throw StateError('轻小说源不可用');
+  return byTag
+      ? source.searchByTag(query, page: page)
+      : source.searchPage(query, page: page);
 });
 
 /// 保留所有来源及同名不同作者/版本，只移除同一来源的重复条目。
@@ -108,7 +105,7 @@ final novelSearchProvider =
   if (sources.isEmpty) return const [];
   final perSource = await Future.wait(sources.map((source) async {
     try {
-      final novels = await source.search(k).timeout(novelSearchTimeout);
+      final novels = await source.search(k);
       return (source.id, novels, null);
     } catch (e) {
       return (source.id, const <Novel>[], e);

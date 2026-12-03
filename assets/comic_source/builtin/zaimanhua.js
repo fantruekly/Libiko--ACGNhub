@@ -2,7 +2,7 @@ class Zaimanhua extends ComicSource {
   // 基础信息
   name = "再漫画";
   key = "zaimanhua";
-  version = "1.0.2";
+  version = "1.0.3";
   minAppVersion = "1.0.0";
   url = "";
 
@@ -285,9 +285,10 @@ class Zaimanhua extends ComicSource {
         ),
         this.headers
       );
-      const data = JSON.parse(res.body).data.list;
+      const data = JSON.parse(res.body).data;
       return {
-        comics: data.map((item) => this.parseComic(item)),
+        comics: data.list.map((item) => this.parseComic(item)),
+        maxPage: Math.max(1, Math.ceil(data.total / 20)),
       };
     },
     optionList: [],

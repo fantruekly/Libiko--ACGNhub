@@ -2,43 +2,61 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/comic/comic_source.dart';
+import '../../core/comic/models.dart';
+import '../../core/platform.dart';
 import '../../core/widgets/adaptive_grid.dart';
 import '../../core/widgets/chip_bar.dart';
 import '../../core/widgets/empty_state.dart';
+import '../../core/widgets/load_failure.dart';
+import '../../core/widgets/pager_bar.dart';
+import '../../core/widgets/search_toolbar.dart';
 import '../../core/widgets/shimmer_loader.dart';
 import '../../core/widgets/smooth_route.dart';
-import '../../core/widgets/search_toolbar.dart';
 import 'comic_detail_page.dart';
+import 'comic_load_failure.dart';
 import 'comic_home.dart';
 import 'comic_providers.dart';
 
 class ComicSearchPage extends ConsumerStatefulWidget {
+  const ComicSearchPage({super.key, this.initialKeyword})
+      : tag = null,
+        sourceKey = null;
+
+  const ComicSearchPage.byTag(
+      {super.key, required ComicTag this.tag, required String this.sourceKey})
+      : initialKeyword = null;
+
   final String? initialKeyword;
-  const ComicSearchPage({super.key, this.initialKeyword});
+  final ComicTag? tag;
+  final String? sourceKey;
 
   @override
   ConsumerState<ComicSearchPage> createState() => _ComicSearchPageState();
 }
 
 class _ComicSearchPageState extends ConsumerState<ComicSearchPage> {
+  static const _gridPadding = EdgeInsets.fromLTRB(16, 8, 16, 24);
+  static const _basePageSize = 48;
   final _ctrl = TextEditingController();
   String _keyword = '';
   String? _selectedSourceKey;
+  int _anchor = 0;
 
   @override
   void initState() {
     super.initState();
-    final initial = widget.initialKeyword?.trim() ?? '';
-    if (initial.isNotEmpty) {
-      _ctrl.text = initial;
-      _keyword = initial;
-    }
+    _ctrl.text = widget.initialKeyword?.trim() ?? '';
+    _keyword = _ctrl.text;
   }
 
   void _search() {
-    final k = _ctrl.text.trim();
-    if (k.isEmpty) return;
-    setState(() => _keyword = k);
+    final keyword = _ctrl.text.trim();
+    if (keyword.isEmpty) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _keyword = keyword;
+      _anchor = 0;
+    });
   }
 
   @override
@@ -49,226 +67,182 @@ class _ComicSearchPageState extends ConsumerState<ComicSearchPage> {
 
   @override
   Widget build(BuildContext context) {
-    final sourcesAsync = ref.watch(comicSourcesProvider);
-    final searchable = (sourcesAsync.valueOrNull ?? const <ComicSource>[])
-        .where((s) => s.canSearch)
+    final tag = widget.tag;
+    final sources = ref.watch(comicSourcesProvider);
+    final searchable = (sources.valueOrNull ?? const <ComicSource>[])
+        .where((source) => source.canSearch)
         .toList();
+    final tagSource = tag == null
+        ? null
+        : ref.watch(comicSourceByKeyProvider(widget.sourceKey!)).valueOrNull;
+    final selectedKey = searchable.any((s) => s.key == _selectedSourceKey)
+        ? _selectedSourceKey
+        : null;
 
     return Scaffold(
+      appBar: tag == null
+          ? null
+          : AppBar(
+              title: Text(
+                tagSource == null
+                    ? tag.label
+                    : '${tag.label} · ${tagSource.name}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
       body: SafeArea(
         child: Column(
           children: [
-            _searchBar(),
-            if (searchable.isNotEmpty) _sourceBar(searchable),
-            Expanded(child: _body(sourcesAsync, searchable)),
+            if (tag == null) ...[
+              SearchToolbar(
+                controller: _ctrl,
+                hintText: '搜索漫画...',
+                autofocus: widget.initialKeyword == null,
+                onSearch: _search,
+              ),
+              if (searchable.isNotEmpty)
+                ChipBar(
+                  labels: ['全部', for (final source in searchable) source.name],
+                  selectedIndex:
+                      searchable.indexWhere((s) => s.key == selectedKey) + 1,
+                  onSelected: (index) => setState(() {
+                    _selectedSourceKey =
+                        index == 0 ? null : searchable[index - 1].key;
+                    _anchor = 0;
+                  }),
+                ),
+            ],
+            Expanded(child: LayoutBuilder(builder: (context, constraints) {
+              final grid = responsivePosterGridDelegate(context,
+                  constraints.maxWidth - _gridPadding.horizontal, 2 / 3, 48,
+                  mobileColumns: isDesktop ? null : mobilePosterColumns);
+              final size =
+                  _basePageSize ~/ grid.crossAxisCount * grid.crossAxisCount;
+              return _body(
+                  sources,
+                  searchable,
+                  (
+                    keyword: _keyword,
+                    sourceKey: widget.sourceKey ?? selectedKey,
+                    tag: tag,
+                  ),
+                  grid,
+                  size);
+            })),
           ],
         ),
       ),
     );
   }
 
-  Widget _searchBar() => SearchToolbar(
-        controller: _ctrl,
-        hintText: '搜索漫画...',
-        autofocus: widget.initialKeyword == null,
-        onSearch: _search,
-      );
-  Widget _sourceBar(List<ComicSource> searchable) {
-    final labels = ['全部', for (final s in searchable) s.name];
-    var index = 0;
-    if (_selectedSourceKey != null) {
-      final i = searchable.indexWhere((s) => s.key == _selectedSourceKey);
-      index = i < 0 ? 0 : i + 1;
-    }
-    return ChipBar(
-      labels: labels,
-      selectedIndex: index,
-      onSelected: (i) => setState(() {
-        _selectedSourceKey = i == 0 ? null : searchable[i - 1].key;
-      }),
-    );
-  }
-
-  Widget _body(AsyncValue<List<ComicSource>> sourcesAsync,
-      List<ComicSource> searchable) {
-    if (_keyword.isEmpty) {
+  Widget _body(
+      AsyncValue<List<ComicSource>> sources,
+      List<ComicSource> searchable,
+      ComicSearchQuery query,
+      SliverGridDelegateWithFixedCrossAxisCount grid,
+      int size) {
+    if (query.tag == null && _keyword.isEmpty) {
       return const EmptyState(icon: Icons.search_rounded, message: '输入关键词搜索漫画');
     }
-    if (sourcesAsync.isLoading && !sourcesAsync.hasValue) {
-      return const ShimmerLoader(
-        crossAxisCount: 6,
-        mobileTitleExtent: 44,
-        itemCount: 12,
-        padding: EdgeInsets.fromLTRB(16, 8, 16, 24),
+    if (sources.isLoading && !sources.hasValue) {
+      return ShimmerLoader.grid(grid: grid, padding: _gridPadding);
+    }
+    if (sources.hasError && !sources.hasValue) {
+      return LoadFailure(
+        error: sources.error!,
+        fallbackMessage: '漫画源加载失败',
+        onRetry: () => ref.invalidate(allComicSourcesProvider),
       );
     }
-    if (sourcesAsync.hasError && !sourcesAsync.hasValue) {
-      return EmptyState(
-        icon: Icons.cloud_off_rounded,
-        message: '漫画源加载失败',
-        actionLabel: '重试',
-        onAction: () => ref.invalidate(allComicSourcesProvider),
-      );
-    }
-    if (searchable.isEmpty) {
+    if (query.tag == null && searchable.isEmpty) {
       return const EmptyState(
           icon: Icons.extension_off_rounded, message: '没有可搜索的漫画源');
     }
 
-    final selected = searchable.any((s) => s.key == _selectedSourceKey)
-        ? searchable.firstWhere((s) => s.key == _selectedSourceKey)
-        : null;
-    final grouped = selected == null;
-    final sources = selected == null ? searchable : [selected];
+    final page = _anchor ~/ size;
+    final start = page * size;
+    final provider =
+        comicSearchPageProvider((query: query, start: start, size: size));
+    final async = ref.watch(provider);
+    final data = async.valueOrNull;
+    final names = {for (final source in searchable) source.key: source.name};
+    final failed = data?.failedSources ?? const <ComicSearchFailure>[];
+    final single = failed.length == 1 ? failed.single : null;
+    final failureMessage =
+        single == null ? '漫画源搜索失败' : '${single.source.name} 搜索失败';
+    void retry() => ref.invalidate(provider);
 
-    final states = <String, AsyncValue<List<ComicSearchResult>>>{
-      for (final s in sources)
-        s.key: ref.watch(comicSearchSourceProvider((s.key, _keyword))),
-    };
-    final hasData =
-        states.values.any((v) => (v.valueOrNull?.isNotEmpty) ?? false);
-    final loading = states.values.any((v) => v.isLoading);
-    final allFailed = states.values.every((v) => v.hasError);
-
-    if (!hasData && loading) {
-      return const ShimmerLoader(
-        crossAxisCount: 6,
-        mobileTitleExtent: 44,
-        itemCount: 12,
-        padding: EdgeInsets.fromLTRB(16, 8, 16, 24),
-      );
-    }
-    if (!hasData && allFailed) {
-      return EmptyState(
-        icon: Icons.error_outline_rounded,
-        message: grouped ? '所有漫画源搜索失败' : '${sources.single.name} 搜索失败',
-        actionLabel: '重试',
-        onAction: () {
-          for (final s in sources) {
-            ref.invalidate(comicSearchSourceProvider((s.key, _keyword)));
-          }
-        },
-      );
-    }
-    if (!hasData) {
-      return const EmptyState(
-          icon: Icons.search_off_rounded, message: '没有找到漫画');
-    }
-
-    return CustomScrollView(
-      slivers: [
-        SliverToBoxAdapter(
-            child: SearchResultSummary(
-          count: states.values.fold<int>(
-              0, (count, state) => count + (state.valueOrNull?.length ?? 0)),
-          pending: loading,
-        )),
-        for (final s in sources) ...[
-          if (grouped) _sectionHeader(s, states[s.key]!),
-          _sectionContent(s, states[s.key]!),
-        ],
-        const SliverToBoxAdapter(child: SizedBox(height: 24)),
-      ],
-    );
-  }
-
-  Widget _sectionHeader(
-      ComicSource source, AsyncValue<List<ComicSearchResult>> state) {
-    final cs = Theme.of(context).colorScheme;
-    final String status;
-    if (state.isLoading && !state.hasValue) {
-      status = '搜索中…';
-    } else if (state.hasError) {
-      status = '失败';
-    } else if ((state.valueOrNull?.isEmpty) ?? true) {
-      status = '无结果';
-    } else {
-      status = '${state.valueOrNull!.length} 个结果';
-    }
-    return SliverToBoxAdapter(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-        child: Wrap(
-          spacing: 10,
-          runSpacing: 4,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(
-              source.name,
-              style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  color: cs.onSurface),
+    return Column(
+      children: [
+        Expanded(
+          child: async.when(
+            loading: () =>
+                ShimmerLoader.grid(grid: grid, padding: _gridPadding),
+            error: (error, _) => LoadFailure(
+              error: error,
+              fallbackMessage: failureMessage,
+              onRetry: retry,
             ),
-            Text(status,
-                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _sectionContent(
-      ComicSource source, AsyncValue<List<ComicSearchResult>> state) {
-    final cs = Theme.of(context).colorScheme;
-    if (state.isLoading && !state.hasValue) {
-      return const SliverToBoxAdapter(
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(16, 8, 16, 8),
-          child: LinearProgressIndicator(minHeight: 2),
-        ),
-      );
-    }
-    if (state.hasError) {
-      return SliverToBoxAdapter(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-          child: Row(
-            children: [
-              Text('加载失败',
-                  style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
-              TextButton(
-                onPressed: () => ref.invalidate(
-                    comicSearchSourceProvider((source.key, _keyword))),
-                child: const Text('重试', style: TextStyle(fontSize: 13)),
-              ),
-            ],
+            data: (data) {
+              if (data.results.isEmpty && failed.isNotEmpty) {
+                return ComicLoadFailure(
+                  source: single?.source,
+                  error: single?.error ?? StateError(failureMessage),
+                  fallbackMessage: failureMessage,
+                  onRetry: retry,
+                );
+              }
+              if (data.results.isEmpty) {
+                return const EmptyState(
+                    icon: Icons.search_off_rounded, message: '没有找到漫画');
+              }
+              return GridView.builder(
+                key: ValueKey((query, start)),
+                padding: _gridPadding,
+                gridDelegate: grid,
+                itemCount: data.results.length,
+                itemBuilder: (context, index) {
+                  final result = data.results[index];
+                  final comic = result.comic;
+                  return ComicCard(
+                    title: comic.title,
+                    cover: comic.cover,
+                    sourceLabel: query.sourceKey == null
+                        ? names[result.sourceKey]
+                        : null,
+                    heroTag: 'comic_${result.sourceKey}_${comic.id}',
+                    onTap: () => Navigator.push(
+                      context,
+                      smoothRoute(ComicDetailPage(
+                        sourceKey: result.sourceKey,
+                        comicId: comic.id,
+                        title: comic.title,
+                        cover: comic.cover,
+                      )),
+                    ),
+                  );
+                },
+              );
+            },
           ),
         ),
-      );
-    }
-    final results = state.valueOrNull ?? const <ComicSearchResult>[];
-    if (results.isEmpty) {
-      return SliverToBoxAdapter(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          child: Text('无结果',
-              style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
-        ),
-      );
-    }
-    return SliverAdaptiveGrid(
-      responsiveColumns: true,
-      itemCount: results.length,
-      mobileColumns: mobilePosterColumns,
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-      itemBuilder: (context, index) {
-        final result = results[index];
-        return ComicCard(
-          title: result.comic.title,
-          cover: result.comic.cover,
-          heroTag: 'comic_${result.sourceKey}_${result.comic.id}',
-          onTap: () => Navigator.push(
-            context,
-            smoothRoute(ComicDetailPage(
-              sourceKey: result.sourceKey,
-              comicId: result.comic.id,
-              title: result.comic.title,
-              cover: result.comic.cover,
-            )),
+        if (failed.isNotEmpty && data!.results.isNotEmpty)
+          TextButton(
+              onPressed: async.isLoading ? null : retry,
+              child: Text(
+                failed.length == 1 ? '$failureMessage，重试' : '部分漫画源搜索失败，重试',
+              )),
+        if (page > 0 || (data?.results.isNotEmpty ?? false))
+          PagerBar(
+            label: '第 ${page + 1} 页',
+            onPrevious:
+                page > 0 ? () => setState(() => _anchor = start - size) : null,
+            onNext: !async.isLoading && (data?.hasNext ?? false)
+                ? () => setState(() => _anchor = start + size)
+                : null,
           ),
-        );
-      },
+      ],
     );
   }
 }

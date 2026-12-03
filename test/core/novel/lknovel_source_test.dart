@@ -81,7 +81,11 @@ void main() {
 
   test('parseLkList reads data.list and data.cards', () {
     expect(parseLkList(_feedData).single.id, '1338');
-    expect(parseLkList(const {'cards': [_bookJson]}).single.title, '败犬女主太多了！');
+    expect(
+        parseLkList(const {
+          'cards': [_bookJson]
+        }).single.title,
+        '败犬女主太多了！');
   });
 
   test('lkHasMore uses pagination.page_count', () {
@@ -185,7 +189,8 @@ void main() {
     final detail = await source.detail('1338');
     expect(detail.novel.title, '败犬女主太多了！');
     expect(detail.volumes.map((v) => v.title), ['1卷', '1卷特典']);
-    expect(detail.volumes.first.chapters.map((c) => c.id), ['276838', '276839']);
+    expect(
+        detail.volumes.first.chapters.map((c) => c.id), ['276838', '276839']);
     expect(detail.volumes.last.chapters.single.title, '特典');
   });
 
@@ -232,7 +237,8 @@ void main() {
 
   test('http post throws when code is non-zero', () async {
     final dio = Dio(BaseOptions(baseUrl: lknovelBaseUrl));
-    dio.httpClientAdapter = _FakeAdapter('{"code":3,"data":{"pageSize":["bad"]}}');
+    dio.httpClientAdapter =
+        _FakeAdapter('{"code":3,"data":{"pageSize":["bad"]}}');
     final source = LknovelSource(dio: dio);
     await expectLater(source.browse('weekly_hot'), throwsA(isA<Exception>()));
   });
@@ -251,7 +257,10 @@ void main() {
 
   test('home throws when every feed is empty', () async {
     final source = LknovelSource(
-        poster: (endpoint, body) async => {'code': 0, 'data': const {'list': []}});
+        poster: (endpoint, body) async => {
+              'code': 0,
+              'data': const {'list': []}
+            });
     await expectLater(source.home(), throwsA(isA<Exception>()));
   });
 
@@ -264,8 +273,30 @@ void main() {
     });
     final list = await source.search('败犬', page: 2);
     expect(seen!['q'], '败犬');
-    expect(seen!['page'], 2);
+    expect(seen!['page'], 1);
     expect(list.single.id, '1338');
+  });
+
+  test('tag search sends the native filter and keeps source pagination',
+      () async {
+    final source = LknovelSource(poster: (endpoint, body) async {
+      expect(endpoint, 'bff/apk-search-result-v1');
+      expect(body['primary_tag'], '奇幻');
+      expect(body['q'], isEmpty);
+      expect(body['page'], 0);
+      return {
+        'code': 0,
+        'data': {
+          'list': [
+            {'book_id': '1', 'title': '作品'}
+          ],
+          'pagination': {'page_count': 2}
+        }
+      };
+    });
+    final result = await source.searchByTag('奇幻');
+    expect(result.items.single.id, '1');
+    expect(result.hasMore, isTrue);
   });
 
   test('search returns empty for a blank keyword', () async {

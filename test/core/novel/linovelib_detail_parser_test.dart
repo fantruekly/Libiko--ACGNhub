@@ -42,7 +42,9 @@ const _catalogHtml = '''
 void main() {
   test('chapterIdFromHref takes the second number', () {
     expect(chapterIdFromHref('/novel/5340/333607.html'), '333607');
-    expect(chapterIdFromHref('https://www.linovelib.com/novel/5340/334356.html'), '334356');
+    expect(
+        chapterIdFromHref('https://www.linovelib.com/novel/5340/334356.html'),
+        '334356');
     expect(chapterIdFromHref('/novel/5340.html'), isNull);
     expect(chapterIdFromHref(null), isNull);
   });
@@ -71,6 +73,18 @@ void main() {
     expect(novel.summary, 'META简介');
   });
 
+  test('reads the current detail tag links and source taxonomy', () {
+    const html = '''
+<h1 class="book-name">书名</h1>
+<a class="btn-line-gray" href="/wenku/lastupdate_15_0_0_0_0_0_0_1_0.html">奇幻</a>
+<a class="btn-line-gray" href="/wenku/lastupdate_0_0_0_0_0_0_0_1_0.html">不限</a>
+<a data-filter-type="tagid" data-filter-value="15">奇幻</a>
+<a data-filter-type="tagid" data-filter-value="0">不限</a>
+''';
+    expect(parseNovelDetailHeader(html, '1').tags, ['奇幻']);
+    expect(parseLinovelibTagIds(html), {'奇幻': 15});
+  });
+
   test('parseCatalog parses volumes and chapters', () {
     final volumes = parseCatalog(_catalogHtml, '5340');
     expect(volumes, hasLength(2));
@@ -78,6 +92,7 @@ void main() {
     expect(volumes.first.chapters.map((c) => c.id), ['333607', '333608']);
     expect(volumes.first.chapters.first.title, '封面');
     expect(volumes.last.chapters.single.id, '334356');
-    expect(volumes.last.url, 'https://www.linovelib.com/novel/5340/vol_333597.html');
+    expect(volumes.last.url,
+        'https://www.linovelib.com/novel/5340/vol_333597.html');
   });
 }

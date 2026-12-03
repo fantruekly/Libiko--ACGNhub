@@ -70,6 +70,12 @@ class ManagedNovelSource implements NovelSource {
   Future<List<Novel>> search(String keyword, {int page = 1}) => health.track(
       SourceKind.novel, id, () => source.search(keyword, page: page));
   @override
+  Future<NovelList> searchPage(String keyword, {int page = 1}) => health.track(
+      SourceKind.novel, id, () => source.searchPage(keyword, page: page));
+  @override
+  Future<NovelList> searchByTag(String tag, {int page = 1}) => health.track(
+      SourceKind.novel, id, () => source.searchByTag(tag, page: page));
+  @override
   Future<NovelDetail> detail(String id) =>
       health.track(SourceKind.novel, this.id, () => source.detail(id));
   @override

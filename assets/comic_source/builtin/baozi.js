@@ -5,7 +5,7 @@ class Baozi extends ComicSource {
   // 唯一标识符
   key = "baozi";
 
-  version = "1.1.6";
+  version = "1.1.7";
 
   minAppVersion = "1.0.0";
 
@@ -33,7 +33,7 @@ class Baozi extends ComicSource {
         { value: "twmanga.com" },
         { value: "dinnerku.com" },
       ],
-      default: "bzmgcn.com",
+      default: "webmota.com",
     },
     cdn_domains: {
       title: "图片资源站域名",
@@ -296,7 +296,7 @@ class Baozi extends ComicSource {
   /// 搜索
   search = {
     load: async (keyword, options, page) => {
-      let res = await Network.get(`${this.baseUrl}/search?q=${keyword}`);
+      let res = await Network.get(`${this.baseUrl}/search?q=${encodeURIComponent(keyword)}`);
       if (res.status !== 200) {
         throw "Invalid status code: " + res.status;
       }
@@ -380,6 +380,25 @@ class Baozi extends ComicSource {
 
   /// 单个漫画相关
   comic = {
+    onClickTag: (namespace, tag) => {
+      if (namespace === "地区") {
+        const regions = {
+          "中国": "cn", "国漫": "cn", "日本": "jp",
+          "韩国": "kr", "韓國": "kr", "欧美": "en", "歐美": "en",
+        };
+        if (regions[tag]) {
+          return {action: "category", keyword: tag, param: "all", options: [regions[tag], "all"]};
+        }
+      }
+      if (namespace === "标签") {
+        const part = this.category.parts[0];
+        const index = part.categories.indexOf(tag);
+        if (index >= 0) {
+          return {action: "category", keyword: tag, param: part.categoryParams[index]};
+        }
+      }
+      return null;
+    },
     // 加载漫画信息
     loadInfo: async (id) => {
       let res = await Network.get(`${this.baseUrl}/comic/${id}`);
@@ -392,12 +411,14 @@ class Baozi extends ComicSource {
       let cover = document.querySelector("div.l-content > div > div > amp-img")
         .attributes["src"];
       let author = document
-        .querySelector("h2.comics-detail__author")
-        .text.trim();
+        .querySelector(".comics-detail__author")
+        ?.text.trim();
       let tags = document
         .querySelectorAll("div.tag-list > span")
         .map((e) => e.text.trim());
       tags = [...tags.filter((e) => e !== "")];
+      const status = tags.filter((tag) => /^(连载中|連載中|已完结|已完結)$/.test(tag));
+      const regions = tags.filter((tag) => /^(中国|国漫|日本|韩国|韓國|欧美|歐美)$/.test(tag));
       let updateTime = document
         .querySelector("div.supporting-text > div > span > em")
         ?.text.trim()
@@ -477,7 +498,9 @@ class Baozi extends ComicSource {
         description: description,
         tags: {
           作者: [author],
-          标签: tags,
+          标签: tags.filter((tag) => !status.includes(tag) && !regions.includes(tag)),
+          地区: regions,
+          状态: status,
         },
         chapters: chapters,
         recommend: recommend,

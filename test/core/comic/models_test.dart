@@ -61,8 +61,30 @@ void main() {
     expect(details.chapters, {'c1': '第1话', 'c2': '第2话', 'c3': '第3话'});
   });
 
+  test('ComicDetails.fromJs preserves namespaces for identical tag labels', () {
+    final details = ComicDetails.fromJs({
+      'id': '1',
+      'tags': {
+        'character': [
+          {'label': 'Example', 'value': 'example-id'}
+        ],
+        'parody': ['Example'],
+        '状态': ['连载中'],
+      },
+    });
+    expect(details.namespacedTags, [
+      (label: 'Example', namespace: 'character', value: 'example-id'),
+      (label: 'Example', namespace: 'parody', value: null),
+      (label: '连载中', namespace: '状态', value: null),
+    ]);
+    expect(details.tags, ['Example', 'Example', '连载中']);
+    expect(details.namespacedTags.last.canSearch, isFalse);
+  });
+
   test('ComicEp.fromJs maps the image list', () {
-    final ep = ComicEp.fromJs({'images': ['u1', 'u2']});
+    final ep = ComicEp.fromJs({
+      'images': ['u1', 'u2']
+    });
     expect(ep.images, ['u1', 'u2']);
   });
 

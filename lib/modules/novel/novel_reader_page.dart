@@ -12,7 +12,8 @@ import '../../core/novel/reading_position.dart';
 import '../../core/novel/novel_reader_settings.dart';
 import '../../core/platform.dart';
 import '../../core/services/cache_manager.dart';
-import '../../core/widgets/empty_state.dart';
+import '../../core/widgets/load_failure.dart';
+import '../../core/widgets/slow_load_notice.dart';
 import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/reader_progress_bar.dart';
 import '../../core/widgets/window_controls.dart';
@@ -140,12 +141,11 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
               behavior: HitTestBehavior.opaque,
               onTap: () => setState(() => _chromeVisible = !_chromeVisible),
               child: async.when(
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (_, __) => EmptyState(
-                  icon: Icons.cloud_off_rounded,
-                  message: '加载失败',
-                  actionLabel: '重试',
-                  onAction: () => ref.invalidate(novelChapterProvider(
+                loading: () => const SlowLoadNotice(
+                    child: Center(child: CircularProgressIndicator())),
+                error: (error, _) => LoadFailure(
+                  error: error,
+                  onRetry: () => ref.invalidate(novelChapterProvider(
                       (widget.sourceKey, widget.novelId, _chapterId))),
                 ),
                 data: (chapter) => _content(chapter, settings, palette),

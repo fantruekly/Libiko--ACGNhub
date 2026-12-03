@@ -5,7 +5,7 @@ import '../models/anime_extra.dart';
 import '../models/work.dart';
 import 'metadata_provider.dart';
 
-class BangumiProvider implements MetadataProvider {
+class BangumiProvider implements AnimeTagSearchProvider {
   static const _base = 'https://api.bgm.tv';
   static const _browserBase = 'https://bgm.tv';
   static const _browserUserAgent =
@@ -66,6 +66,30 @@ class BangumiProvider implements MetadataProvider {
       queryParameters: {'type': 2, 'responseGroup': 'small'},
     );
     return parseSearch(res.data);
+  }
+
+  @override
+  Future<AnimeTagPage> searchByTag(String tag, {int page = 1}) async {
+    const limit = 20;
+    final offset = (page - 1) * limit;
+    final res = await _dio.post(
+      '/v0/search/subjects',
+      queryParameters: {'limit': limit, 'offset': offset},
+      data: {
+        'keyword': '',
+        'sort': 'heat',
+        'filter': {
+          'type': [2],
+          'tag': [tag],
+          'nsfw': false,
+        },
+      },
+    );
+    final body = res.data as Map<String, dynamic>;
+    final count = (body['data'] as List).length;
+    final total = body['total'];
+    return AnimeTagPage(parseSearch(body),
+        hasNextPage: total is num ? offset + count < total : count == limit);
   }
 
   @override

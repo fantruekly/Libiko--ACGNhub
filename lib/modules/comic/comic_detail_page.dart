@@ -4,23 +4,23 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/comic/comic_favorite.dart';
 import '../../core/comic/comic_history.dart';
-import '../../core/comic/comic_source.dart';
 import '../../core/comic/models.dart';
 import '../../core/platform.dart';
 import '../../core/services/cache_manager.dart';
 import '../../core/widgets/button_grid.dart';
 import '../../core/widgets/collapsible_tag_wrap.dart';
 import '../../core/widgets/desktop_drag_area.dart';
-import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/pill_button.dart';
 import '../../core/widgets/smooth_route.dart';
 import '../../core/widgets/tag_chip.dart';
+import '../../core/widgets/slow_load_notice.dart';
 import '../../core/widgets/window_controls.dart';
-import 'comic_account_dialog.dart';
+import 'comic_load_failure.dart';
 import 'comic_detail_skeleton.dart';
 import 'comic_providers.dart';
 import 'comic_reader_page.dart';
+import 'comic_search.dart';
 
 EdgeInsets _detailInsets(BuildContext context,
     {double top = 20, double bottom = 24}) {
@@ -105,22 +105,21 @@ class _ComicDetailPageState extends ConsumerState<ComicDetailPage> {
         ref.watch(comicDetailProvider((widget.sourceKey, widget.comicId)));
     final source =
         ref.watch(comicSourceByKeyProvider(widget.sourceKey)).valueOrNull;
-    final needsLogin = source != null && source.requireLogin;
-    final logged = !needsLogin ||
-        (ref.watch(comicLoginProvider(widget.sourceKey)).valueOrNull ?? false);
+    final needsLogin = source?.requireLogin == true;
+    final logged = needsLogin
+        ? ref.watch(comicLoginProvider(widget.sourceKey)).valueOrNull
+        : null;
+    Widget failure(Object? error) => ComicLoadFailure(
+          source: source,
+          error: error,
+          onRetry: () => ref.invalidate(
+              comicDetailProvider((widget.sourceKey, widget.comicId))),
+        );
     return async.when(
-      loading: () => const ComicDetailSkeleton(),
-      error: (_, __) => (needsLogin && !logged)
-          ? _loginRequired(source)
-          : EmptyState(
-              icon: Icons.error_outline_rounded,
-              message: '加载失败',
-              actionLabel: '重试',
-              onAction: () => ref.invalidate(
-                  comicDetailProvider((widget.sourceKey, widget.comicId))),
-            ),
-      data: (details) => (needsLogin && !logged && _looksEmpty(details))
-          ? _loginRequired(source)
+      loading: () => const SlowLoadNotice(child: ComicDetailSkeleton()),
+      error: (error, _) => failure(error),
+      data: (details) => (needsLogin && logged == false && _looksEmpty(details))
+          ? failure(null)
           : _content(details),
     );
   }
@@ -130,32 +129,62 @@ class _ComicDetailPageState extends ConsumerState<ComicDetailPage> {
   bool _looksEmpty(ComicDetails details) =>
       details.title.trim().isEmpty && details.chapters.isEmpty;
 
-  Widget _loginRequired(ComicSource source) {
-    return EmptyState(
-      icon: Icons.lock_outline_rounded,
-      message: '该源需要登录',
-      actionLabel: '去登录',
-      onAction: () async {
-        await showDialog<void>(
-          context: context,
-          builder: (_) => ComicAccountDialog(source: source),
-        );
-        ref.invalidate(comicLoginProvider(widget.sourceKey));
-        ref.invalidate(comicDetailProvider((widget.sourceKey, widget.comicId)));
-      },
-    );
-  }
-
   Widget _content(ComicDetails details) {
     final history = _historyEntry();
+    final tags = _tagsRow(details);
     return CustomScrollView(
       slivers: [
         SliverToBoxAdapter(child: _infoCard(details)),
+        if (tags != null) SliverToBoxAdapter(child: tags),
         if (history != null)
           SliverToBoxAdapter(child: _continueReading(history)),
         SliverToBoxAdapter(child: _chapterSection(details)),
         const SliverToBoxAdapter(child: SizedBox(height: 24)),
       ],
+    );
+  }
+
+  Widget? _tagsRow(ComicDetails details) {
+    final tags = <String, ComicTag>{};
+    if (details.namespacedTags.isEmpty) {
+      for (final label in details.tags) {
+        tags[label] = (label: label, namespace: null, value: null);
+      }
+    } else {
+      final counts = <String, int>{};
+      for (final tag in details.namespacedTags) {
+        counts.update(tag.label, (count) => count + 1, ifAbsent: () => 1);
+      }
+      for (final tag in details.namespacedTags) {
+        final label = counts[tag.label] == 1
+            ? tag.label
+            : '${tag.namespace}: ${tag.label}';
+        tags[label] = tag;
+      }
+    }
+    if (tags.isEmpty) return null;
+    return Padding(
+      padding: _detailInsets(context, top: 0, bottom: 12),
+      child: CollapsibleTagWrap(
+        tags: tags.keys.toList(),
+        labelStyle: TagChip.labelStyle,
+        chipHorizontalPadding: TagChip.padding.horizontal,
+        chipBuilder: (label) {
+          final tag = tags[label]!;
+          return TagChip(
+            label: label,
+            onTap: !tag.canSearch
+                ? null
+                : () => Navigator.push(
+                      context,
+                      smoothRoute(ComicSearchPage.byTag(
+                        sourceKey: widget.sourceKey,
+                        tag: tag,
+                      )),
+                    ),
+          );
+        },
+      ),
     );
   }
 
@@ -210,14 +239,6 @@ class _ComicDetailPageState extends ConsumerState<ComicDetailPage> {
                   ),
                   const SizedBox(height: 14),
                   _favoriteButton(details),
-                  const SizedBox(height: 14),
-                  if (details.tags.isNotEmpty)
-                    CollapsibleTagWrap(
-                      tags: details.tags,
-                      labelStyle: const TextStyle(
-                          fontSize: 12, fontWeight: FontWeight.w600),
-                      chipBuilder: (tag) => TagChip(label: tag),
-                    ),
                   const SizedBox(height: 10),
                   _description(details.description, cs),
                 ],

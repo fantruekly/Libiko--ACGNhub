@@ -12,12 +12,15 @@ import '../../core/widgets/button_grid.dart';
 import '../../core/widgets/collapsible_tag_wrap.dart';
 import '../../core/widgets/desktop_drag_area.dart';
 import '../../core/widgets/empty_state.dart';
+import '../../core/widgets/load_failure.dart';
+import '../../core/widgets/slow_load_notice.dart';
 import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/pill_button.dart';
 import '../../core/widgets/smooth_route.dart';
 import '../../core/widgets/tag_chip.dart';
 import '../../core/widgets/window_controls.dart';
 import 'novel_providers.dart';
+import 'novel_search.dart';
 import 'novel_reader_page.dart';
 
 EdgeInsets _detailInsets(BuildContext context) {
@@ -57,12 +60,10 @@ class _NovelDetailPageState extends ConsumerState<NovelDetailPage> {
           _header(),
           Expanded(
             child: async.when(
-              loading: () => _loading(),
-              error: (_, __) => EmptyState(
-                icon: Icons.cloud_off_rounded,
-                message: '加载失败',
-                actionLabel: '重试',
-                onAction: () => ref.invalidate(novelDetailProvider(key)),
+              loading: () => SlowLoadNotice(child: _loading()),
+              error: (error, _) => LoadFailure(
+                error: error,
+                onRetry: () => ref.invalidate(novelDetailProvider(key)),
               ),
               data: (detail) => _content(detail),
             ),
@@ -132,10 +133,12 @@ class _NovelDetailPageState extends ConsumerState<NovelDetailPage> {
         ? novel.coverUrl
         : ((widget.cover?.isNotEmpty ?? false) ? widget.cover : null);
     final history = _historyEntry();
+    final tags = _tagsRow(novel);
     return ListView(
       padding: _detailInsets(context),
       children: [
         _infoCard(novel, cover),
+        if (tags != null) tags,
         if (history != null) ...[
           const SizedBox(height: 16),
           _continueReading(history, cover),
@@ -180,15 +183,39 @@ class _NovelDetailPageState extends ConsumerState<NovelDetailPage> {
     );
   }
 
+  Widget? _tagsRow(Novel novel) {
+    final status = novel.extra['status']?.toString();
+    final tags = {
+      if (status != null && status.isNotEmpty) status,
+      ...novel.tags,
+    }.toList();
+    if (tags.isEmpty) return null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: CollapsibleTagWrap(
+        tags: tags,
+        labelStyle: TagChip.labelStyle,
+        chipHorizontalPadding: TagChip.padding.horizontal,
+        chipBuilder: (tag) => TagChip(
+          label: tag,
+          onTap: tag == status
+              ? null
+              : () => Navigator.push(
+                    context,
+                    smoothRoute(NovelSearchPage.byTag(
+                      tag: tag,
+                      sourceKey: widget.sourceKey,
+                    )),
+                  ),
+        ),
+      ),
+    );
+  }
+
   Widget _infoCard(Novel novel, String? cover, {bool loading = false}) {
     final cs = Theme.of(context).colorScheme;
     final compact = MediaQuery.sizeOf(context).width < 560;
     final summary = novel.summary ?? '';
-    final status = novel.extra['status']?.toString();
-    final tags = [
-      if (status != null && status.isNotEmpty) status,
-      ...novel.tags,
-    ];
     return GlassSurface(
       blur: 0,
       color: cs.surface,
@@ -241,15 +268,6 @@ class _NovelDetailPageState extends ConsumerState<NovelDetailPage> {
                 ],
                 const SizedBox(height: 14),
                 _favoriteButton(novel, cover),
-                if (tags.isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  CollapsibleTagWrap(
-                    tags: tags,
-                    labelStyle: const TextStyle(
-                        fontSize: 12, fontWeight: FontWeight.w600),
-                    chipBuilder: (tag) => TagChip(label: tag),
-                  ),
-                ],
                 if (!loading) ...[
                   const SizedBox(height: 10),
                   _summary(summary, cs),

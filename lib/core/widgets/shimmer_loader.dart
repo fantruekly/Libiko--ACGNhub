@@ -1,28 +1,30 @@
 import 'package:flutter/material.dart';
 
-import '../platform.dart';
-import 'adaptive_grid.dart';
 import 'poster_title.dart';
+import 'slow_load_notice.dart';
 
+/// Animates placeholder cards inside the same grid used by the results.
 class ShimmerLoader extends StatefulWidget {
-  final int itemCount;
-  final int crossAxisCount;
-  final int mobileColumns;
-  final double aspectRatio;
-  final EdgeInsets padding;
-  final double? mobileTitleExtent;
-  final Widget? mobileHeader;
-
   const ShimmerLoader({
     super.key,
-    this.itemCount = 12,
-    this.crossAxisCount = 5,
-    this.mobileColumns = mobilePosterColumns,
-    this.aspectRatio = 0.60,
-    this.padding = const EdgeInsets.all(16),
-    this.mobileTitleExtent,
-    this.mobileHeader,
+    required this.builder,
+    this.showSource = false,
   });
+
+  ShimmerLoader.grid({
+    super.key,
+    required SliverGridDelegateWithFixedCrossAxisCount grid,
+    required EdgeInsetsGeometry padding,
+    this.showSource = false,
+  }) : builder = ((context, itemBuilder) => GridView.builder(
+              padding: padding,
+              gridDelegate: grid,
+              itemCount: grid.crossAxisCount * 3,
+              itemBuilder: itemBuilder,
+            ));
+
+  final Widget Function(BuildContext, IndexedWidgetBuilder) builder;
+  final bool showSource;
 
   @override
   State<ShimmerLoader> createState() => _ShimmerLoaderState();
@@ -58,86 +60,62 @@ class _ShimmerLoaderState extends State<ShimmerLoader>
   }
 
   @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final mobilePosters = !isDesktop && widget.mobileTitleExtent != null;
-    final titleHeight = mobilePosters ? PosterTitle.heightOf(context) : 26.0;
-    final barScale = (titleHeight / 26).clamp(0.0, 1.0);
+  Widget build(BuildContext context) =>
+      SlowLoadNotice(child: widget.builder(context, _placeholder));
+
+  Widget _placeholder(BuildContext context, int index) {
+    final base = Theme.of(context).colorScheme.outlineVariant;
+    final titleHeight = PosterTitle.heightOf(context);
+    final sourceHeight = MediaQuery.textScalerOf(context).scale(11) * 1.25;
     return AnimatedBuilder(
       animation: _ctrl,
       builder: (context, _) {
-        final o = 0.3 +
-            0.3 * (_ctrl.value < 0.5 ? _ctrl.value * 2 : (1 - _ctrl.value) * 2);
-        final fill = cs.outlineVariant.withValues(alpha: o);
-        Widget buildPlaceholder(BuildContext context, int index) => Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius:
-                          BorderRadius.circular(mobilePosters ? 14 : 10),
-                      color: fill,
-                    ),
-                  ),
+        final opacity = 0.3 + 0.6 * (0.5 - (_ctrl.value - 0.5).abs());
+        final fill = base.withValues(alpha: opacity);
+        Widget bar(double width, double height, Color color) =>
+            FractionallySizedBox(
+              widthFactor: width,
+              alignment: AlignmentDirectional.centerStart,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(3),
+                  color: color,
                 ),
-                SizedBox(height: mobilePosters ? PosterTitle.gap : 6),
-                SizedBox(
-                  height: titleHeight,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Container(
-                        height: 12 * barScale,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(3),
-                          color: fill,
-                        ),
-                      ),
-                      SizedBox(height: 4 * barScale),
-                      FractionallySizedBox(
-                        widthFactor: 0.62,
-                        alignment: AlignmentDirectional.centerStart,
-                        child: Container(
-                          height: 10 * barScale,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(3),
-                            color: fill.withValues(alpha: o * 0.6),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            );
-        if (mobilePosters) {
-          return CustomScrollView(
-            slivers: [
-              if (widget.mobileHeader != null)
-                SliverToBoxAdapter(child: widget.mobileHeader),
-              SliverAdaptiveGrid(
-                itemCount: widget.itemCount,
-                mobileColumns: widget.mobileColumns,
-                mobileTitleExtent: widget.mobileTitleExtent!,
-                responsiveColumns: true,
-                padding: widget.padding,
-                itemBuilder: buildPlaceholder,
+                child: SizedBox(height: height),
               ),
+            );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (widget.showSource) ...[
+              SizedBox(
+                height: sourceHeight,
+                child: Center(child: bar(0.46, sourceHeight * 0.65, fill)),
+              ),
+              const SizedBox(height: 4),
             ],
-          );
-        }
-        return GridView.builder(
-          padding: widget.padding,
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount:
-                isDesktop ? widget.crossAxisCount : widget.mobileColumns,
-            mainAxisSpacing: 12,
-            crossAxisSpacing: 12,
-            childAspectRatio: widget.aspectRatio,
-          ),
-          itemCount: widget.itemCount,
-          itemBuilder: buildPlaceholder,
+            Expanded(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  color: fill,
+                ),
+              ),
+            ),
+            const SizedBox(height: PosterTitle.gap),
+            SizedBox(
+              height: titleHeight,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  bar(0.87, titleHeight * 0.3, fill),
+                  SizedBox(height: titleHeight * 0.13),
+                  bar(0.62, titleHeight * 0.25,
+                      base.withValues(alpha: opacity * 0.6)),
+                ],
+              ),
+            ),
+          ],
         );
       },
     );
