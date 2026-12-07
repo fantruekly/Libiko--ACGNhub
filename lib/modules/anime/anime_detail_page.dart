@@ -34,6 +34,7 @@ import '../../core/video/title_match.dart';
 import '../../core/video/video_source.dart';
 import '../../core/video/video_sources.dart';
 import '../../core/video/webview_scraper.dart';
+import 'anime_playback_panel.dart';
 import 'anime_providers.dart';
 import 'anime_search.dart';
 import 'resolve_dialog.dart';
@@ -96,6 +97,7 @@ class _AnimeDetailPageState extends ConsumerState<AnimeDetailPage> {
   bool _disposed = false;
   CancellationToken _searchCancel = CancellationToken();
   CancellationToken? _episodeCancel;
+  final _playbackDetailsVersion = ValueNotifier(0);
 
   @override
   void initState() {
@@ -111,6 +113,7 @@ class _AnimeDetailPageState extends ConsumerState<AnimeDetailPage> {
     _searchCancel.cancel();
     _episodeCancel?.cancel();
     _searchTimer?.cancel();
+    _playbackDetailsVersion.dispose();
     super.dispose();
   }
 
@@ -123,6 +126,7 @@ class _AnimeDetailPageState extends ConsumerState<AnimeDetailPage> {
           _work = enriched;
           _loading = false;
         });
+        _playbackDetailsVersion.value++;
       }
     } catch (_) {
       if (mounted) setState(() => _loading = false);
@@ -723,6 +727,7 @@ class _AnimeDetailPageState extends ConsumerState<AnimeDetailPage> {
       _episodesLoading = false;
       _confirmingSources.clear();
     });
+    _playbackDetailsVersion.value++;
 
     final resumeId = widget.resumeRecord?.sourceId;
     final ordered = [
@@ -795,6 +800,7 @@ class _AnimeDetailPageState extends ConsumerState<AnimeDetailPage> {
           ];
           if (items.isNotEmpty && r.seq == 0) r.seq = ++_searchSeq;
         });
+        _playbackDetailsVersion.value++;
       }
 
       final items = await const SourceSearch().run(r.source, queries,
@@ -844,6 +850,7 @@ class _AnimeDetailPageState extends ConsumerState<AnimeDetailPage> {
           result.items.where((it) => !identical(it, item)).toList();
       _confirmingSources.remove(source.id);
     });
+    _playbackDetailsVersion.value++;
     _expandItem(item, source);
   }
 
@@ -908,7 +915,9 @@ class _AnimeDetailPageState extends ConsumerState<AnimeDetailPage> {
   Future<void> _playEpisode(VideoEpisode ep,
       {Duration initialPosition = Duration.zero}) async {
     final episodes = List<VideoEpisode>.of(_episodes ?? const []);
-    final sourceName = _expandedSource?.name ?? '';
+    final source = _expandedSource;
+    final item = _expandedItem;
+    final sourceName = source?.name ?? '';
     var index = episodes.indexOf(ep);
     if (index < 0) return;
     final messenger = ScaffoldMessenger.of(context);
@@ -955,6 +964,17 @@ class _AnimeDetailPageState extends ConsumerState<AnimeDetailPage> {
           initialVerified: result.verified,
           sourceName: sourceName,
           initialPosition: initialPosition,
+          details: AnimePlaybackDetails(
+            latestWork: () => _work,
+            changes: _playbackDetailsVersion,
+            sources: () => [
+              if (source != null && item != null)
+                PlaybackSourceCandidate(source, item),
+              for (final result in _sourceResults)
+                if (result.best != null && result.source.id != source?.id)
+                  PlaybackSourceCandidate(result.source, result.best!),
+            ],
+          ),
           findAlternative: (request) {
             if (!mounted) return Future.value(const PlaybackRecoveryResult());
             // Other source searches may finish after the player route opens.
