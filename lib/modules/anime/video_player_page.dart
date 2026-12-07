@@ -24,6 +24,7 @@ import '../../core/video/playback_diagnostics.dart';
 import '../../core/video/playback_session.dart';
 import '../../core/video/stream_resolver.dart';
 import '../../core/video/video_source.dart';
+import '../../core/widgets/window_controls.dart';
 import 'anime_playback_panel.dart';
 import 'player_controls.dart';
 import 'player_gestures.dart';
@@ -133,7 +134,9 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
   bool _startupTimingInterrupted = false;
   final _startupClock = Stopwatch();
   static const _playbackWindow = MethodChannel('libiko/playback_window');
+  static const _controlsFade = Duration(milliseconds: 200);
   bool get _android => defaultTargetPlatform == TargetPlatform.android;
+  bool get _windows => defaultTargetPlatform == TargetPlatform.windows;
 
   @override
   void initState() {
@@ -283,20 +286,20 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
     }));
   }
 
-  void _saveHistory({bool completed = false}) {
+  Future<void> _saveHistory({bool completed = false}) async {
     if (!_started || _episodes.isEmpty) return;
-    unawaited(_history
-        .record(
-          widget.work,
-          _episodes[_currentIndex],
-          positionMs: _position.inMilliseconds,
-          durationMs: _duration.inMilliseconds,
-          completed: completed || _session.phase == PlaybackPhase.completed,
-        )
-        .then((_) => _sync.schedule())
-        .catchError((Object error) {
+    try {
+      await _history.record(
+        widget.work,
+        _episodes[_currentIndex],
+        positionMs: _position.inMilliseconds,
+        durationMs: _duration.inMilliseconds,
+        completed: completed || _session.phase == PlaybackPhase.completed,
+      );
+      _sync.schedule();
+    } catch (error) {
       debugPrint('[Player] history save failed: $error');
-    }));
+    }
   }
 
   void _trace(String event,
@@ -806,7 +809,7 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
   void _scheduleHide() {
     _hideTimer?.cancel();
     if (!_playing) return;
-    _hideTimer = Timer(Duration(seconds: _android ? 5 : 3), () {
+    _hideTimer = Timer(Duration(seconds: _android || _windows ? 5 : 3), () {
       if (mounted) setState(() => _controlsVisible = false);
     });
   }
@@ -1037,8 +1040,7 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
   @override
   Widget build(BuildContext context) {
     final details = widget.details;
-    final desktopDetails =
-        details != null && defaultTargetPlatform == TargetPlatform.windows;
+    final desktopDetails = details != null && _windows;
     final portraitDetails = details != null &&
         _android &&
         !_fullscreen &&
@@ -1066,7 +1068,7 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
           final videoHeight = (constraints.maxWidth * 9 / 16)
               .clamp(0.0, (constraints.maxHeight - videoTop) * 0.62);
           final panelTop = videoTop + videoHeight;
-          return Stack(
+          final layout = Stack(
             children: [
               AnimatedPositioned(
                 duration: transition,
@@ -1101,13 +1103,20 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
                       excluding: !portraitDetails && sidebarOffset == 0,
                       child: SafeArea(
                         top: false,
-                        child: AnimePlaybackPanel(
-                          work: widget.work,
-                          details: details,
-                          episodes: _episodes,
-                          currentIndex: _currentIndex,
-                          sourceName: _sourceName,
-                          onSelectEpisode: _selectPanelEpisode,
+                        child: Column(
+                          children: [
+                            if (desktopDetails) _sidebarWindowControls(),
+                            Expanded(
+                              child: AnimePlaybackPanel(
+                                work: widget.work,
+                                details: details,
+                                episodes: _episodes,
+                                currentIndex: _currentIndex,
+                                sourceName: _sourceName,
+                                onSelectEpisode: _selectPanelEpisode,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -1118,33 +1127,83 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
                   duration: transition,
                   curve: Curves.easeInOutCubic,
                   right: sidebarOffset,
-                  top: constraints.maxHeight / 2 - 26,
-                  child: Material(
-                    elevation: 2,
-                    color: background,
-                    borderRadius: const BorderRadius.horizontal(
-                        left: Radius.circular(12)),
-                    child: SizedBox(
-                      width: 34,
-                      height: 52,
-                      child: IconButton(
-                        key: const ValueKey('player-detail-toggle'),
-                        tooltip: _detailsExpanded ? '收起播放详情' : '展开播放详情',
-                        icon: Icon(_detailsExpanded
-                            ? Icons.chevron_right_rounded
-                            : Icons.chevron_left_rounded),
-                        onPressed: () => setState(
-                            () => _detailsExpanded = !_detailsExpanded),
+                  top: constraints.maxHeight / 2 - 19,
+                  child: IgnorePointer(
+                    ignoring: !_controlsVisible,
+                    child: ExcludeFocus(
+                      excluding: !_controlsVisible,
+                      child: AnimatedOpacity(
+                        opacity: _controlsVisible ? 1 : 0,
+                        duration: _controlsFade,
+                        child: Material(
+                          elevation: 2,
+                          color: background,
+                          borderRadius: const BorderRadius.horizontal(
+                              left: Radius.circular(8)),
+                          child: SizedBox(
+                            width: 26,
+                            height: 38,
+                            child: IconButton(
+                              key: const ValueKey('player-detail-toggle'),
+                              tooltip: _detailsExpanded ? '收起播放详情' : '展开播放详情',
+                              iconSize: 18,
+                              padding: EdgeInsets.zero,
+                              icon: Icon(_detailsExpanded
+                                  ? Icons.chevron_right_rounded
+                                  : Icons.chevron_left_rounded),
+                              onPressed: () {
+                                setState(
+                                    () => _detailsExpanded = !_detailsExpanded);
+                                _showControls();
+                              },
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
             ],
           );
+          return desktopDetails
+              ? MouseRegion(onHover: (_) => _showControls(), child: layout)
+              : layout;
         }),
       ),
     );
   }
+
+  Widget _sidebarWindowControls() => Material(
+        color: Theme.of(context).scaffoldBackgroundColor,
+        child: SizedBox(
+          height: 40,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              WindowButton(
+                icon: Icons.remove_rounded,
+                tooltip: '最小化',
+                onTap: () => windowManager.minimize(),
+              ),
+              WindowButton(
+                icon: Icons.fullscreen_rounded,
+                tooltip: '全屏播放',
+                onTap: _toggleFullscreen,
+              ),
+              WindowButton(
+                icon: Icons.close_rounded,
+                tooltip: '关闭',
+                danger: true,
+                onTap: () async {
+                  await _saveHistory();
+                  await windowManager.close();
+                },
+              ),
+            ],
+          ),
+        ),
+      );
 
   Widget _playbackSurface({
     required bool compact,
@@ -1268,7 +1327,7 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
                         ignoring: !_controlsVisible,
                         child: AnimatedOpacity(
                           opacity: _controlsVisible ? 1 : 0,
-                          duration: const Duration(milliseconds: 200),
+                          duration: _controlsFade,
                           child: PlayerControlsOverlay(
                             title:
                                 '${widget.work.title} · ${_episodes.isEmpty ? '' : _episodes[_currentIndex].title}',

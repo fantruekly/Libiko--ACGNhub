@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -214,6 +215,75 @@ void main() {
     expect(tester.getSize(video).width, expandedWidth);
     expect(tester.element(video), same(element));
     expect(player.opened, hasLength(1));
+    await _unmount(tester, container);
+  });
+
+  testWidgets('Windows side toggle follows the playback controls',
+      variant: const TargetPlatformVariant({TargetPlatform.windows}),
+      (tester) async {
+    final player = _Player();
+    final container = await _mount(tester, player,
+        details: AnimePlaybackDetails(sources: () => const []));
+    final toggle = find.byKey(const ValueKey('player-detail-toggle'));
+    final play = find.byKey(const ValueKey('player-play'));
+    expect(tester.getSize(toggle), const Size(26, 38));
+
+    player.emitPlaying(true);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 4));
+    expect(toggle.hitTestable(), findsOneWidget);
+    expect(play.hitTestable(), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    expect(toggle.hitTestable(), findsNothing);
+    expect(play.hitTestable(), findsNothing);
+    expect(find.byTooltip('最小化').hitTestable(), findsOneWidget);
+
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(100, 150));
+    await mouse.moveTo(const Offset(101, 150));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(toggle.hitTestable(), findsOneWidget);
+    expect(play.hitTestable(), findsOneWidget);
+    await mouse.removePointer();
+    await _unmount(tester, container);
+  });
+
+  testWidgets('Windows sidebar window actions use the native window',
+      variant: const TargetPlatformVariant({TargetPlatform.windows}),
+      (tester) async {
+    const window = MethodChannel('window_manager');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final calls = <String>[];
+    var fullscreen = false;
+    messenger.setMockMethodCallHandler(window, (call) async {
+      calls.add(call.method);
+      switch (call.method) {
+        case 'isFullScreen':
+          return fullscreen;
+        case 'setFullScreen':
+          fullscreen = call.arguments['isFullScreen'] as bool;
+        case 'getBounds':
+          return {'x': 0.0, 'y': 0.0, 'width': 800.0, 'height': 600.0};
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(window, null));
+    final container = await _mount(tester, _Player(),
+        details: AnimePlaybackDetails(sources: () => const []));
+
+    await tester.tap(find.byTooltip('最小化'));
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.tap(find.byTooltip('全屏播放'));
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(calls, containsAllInOrder(['minimize', 'close', 'setFullScreen']));
+    expect(fullscreen, isTrue);
+    expect(find.byTooltip('最小化').hitTestable(), findsNothing);
+    await tester.tap(find.byTooltip('退出全屏'));
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(fullscreen, isFalse);
+    await tester.pump(const Duration(milliseconds: 260));
+    expect(find.byTooltip('最小化').hitTestable(), findsOneWidget);
     await _unmount(tester, container);
   });
 
