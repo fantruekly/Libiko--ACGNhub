@@ -9,6 +9,7 @@ class PlayerControlsOverlay extends StatefulWidget {
   final bool playing;
   final bool buffering;
   final bool fullscreen;
+  final bool compact;
   final VoidCallback onBack;
   final VoidCallback onTogglePlay;
   final ValueChanged<Duration> onSeek;
@@ -31,6 +32,7 @@ class PlayerControlsOverlay extends StatefulWidget {
     required this.playing,
     required this.buffering,
     required this.fullscreen,
+    this.compact = false,
     required this.onBack,
     required this.onTogglePlay,
     required this.onSeek,
@@ -79,15 +81,39 @@ class _PlayerControlsOverlayState extends State<PlayerControlsOverlay> {
         ),
       ),
       child: SafeArea(
-        child: Column(
-          children: [
-            _topBar(),
-            const Spacer(),
-            _centerButton(),
-            const Spacer(),
-            _bottomBar(cs),
-          ],
-        ),
+        child: widget.compact
+            ? IconButtonTheme(
+                data: IconButtonThemeData(
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size(40, 36),
+                    padding: EdgeInsets.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                ),
+                child: Stack(
+                  children: [
+                    if (!_volumePanelOpen)
+                      Align(
+                        alignment: const Alignment(0, -0.16),
+                        child: _centerButton(),
+                      ),
+                    Align(alignment: Alignment.topCenter, child: _topBar()),
+                    Align(
+                      alignment: Alignment.bottomCenter,
+                      child: _bottomBar(cs),
+                    ),
+                  ],
+                ),
+              )
+            : Column(
+                children: [
+                  _topBar(),
+                  const Spacer(),
+                  _centerButton(),
+                  const Spacer(),
+                  _bottomBar(cs),
+                ],
+              ),
       ),
     );
   }
@@ -130,7 +156,7 @@ class _PlayerControlsOverlayState extends State<PlayerControlsOverlay> {
     }
     return IconButton(
       key: const ValueKey('player-center-play'),
-      iconSize: 56,
+      iconSize: widget.compact ? 42 : 56,
       icon: Icon(
         widget.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
         color: Colors.white,
@@ -202,44 +228,47 @@ class _PlayerControlsOverlayState extends State<PlayerControlsOverlay> {
                 ),
               ),
             ),
-          Row(
-            children: [
-              Text(
-                formatDuration(_displayPosition),
-                style: const TextStyle(color: Colors.white70, fontSize: 12),
-              ),
-              Expanded(
-                child: SliderTheme(
-                  data: SliderTheme.of(context).copyWith(
-                    activeTrackColor: cs.primary,
-                    thumbColor: cs.primary,
-                    overlayColor: cs.primary.withValues(alpha: 0.2),
-                    inactiveTrackColor: Colors.white24,
-                    trackHeight: 3,
-                    thumbShape:
-                        const RoundSliderThumbShape(enabledThumbRadius: 6),
-                    overlayShape:
-                        const RoundSliderOverlayShape(overlayRadius: 14),
-                  ),
-                  child: Slider(
-                    value: _valueMs,
-                    min: 0,
-                    max: _maxMs,
-                    onChanged: (value) => setState(
-                        () => _drag = Duration(milliseconds: value.round())),
-                    onChangeEnd: (value) {
-                      final target = Duration(milliseconds: value.round());
-                      widget.onSeek(target);
-                      setState(() => _drag = null);
-                    },
+          SizedBox(
+            height: widget.compact ? 30 : null,
+            child: Row(
+              children: [
+                Text(
+                  formatDuration(_displayPosition),
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+                Expanded(
+                  child: SliderTheme(
+                    data: SliderTheme.of(context).copyWith(
+                      activeTrackColor: cs.primary,
+                      thumbColor: cs.primary,
+                      overlayColor: cs.primary.withValues(alpha: 0.2),
+                      inactiveTrackColor: Colors.white24,
+                      trackHeight: 3,
+                      thumbShape:
+                          const RoundSliderThumbShape(enabledThumbRadius: 6),
+                      overlayShape:
+                          const RoundSliderOverlayShape(overlayRadius: 14),
+                    ),
+                    child: Slider(
+                      value: _valueMs,
+                      min: 0,
+                      max: _maxMs,
+                      onChanged: (value) => setState(
+                          () => _drag = Duration(milliseconds: value.round())),
+                      onChangeEnd: (value) {
+                        final target = Duration(milliseconds: value.round());
+                        widget.onSeek(target);
+                        setState(() => _drag = null);
+                      },
+                    ),
                   ),
                 ),
-              ),
-              Text(
-                formatDuration(widget.duration),
-                style: const TextStyle(color: Colors.white70, fontSize: 12),
-              ),
-            ],
+                Text(
+                  formatDuration(widget.duration),
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+              ],
+            ),
           ),
           Row(
             children: [
@@ -300,7 +329,7 @@ class _PlayerControlsOverlayState extends State<PlayerControlsOverlay> {
                       : Icons.fullscreen_rounded,
                   color: Colors.white,
                 ),
-                tooltip: '全屏',
+                tooltip: widget.fullscreen ? '退出全屏' : '全屏',
                 onPressed: widget.onToggleFullscreen,
               ),
             ],

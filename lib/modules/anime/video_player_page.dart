@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:ui';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,6 +24,8 @@ import '../../core/video/playback_diagnostics.dart';
 import '../../core/video/playback_session.dart';
 import '../../core/video/stream_resolver.dart';
 import '../../core/video/video_source.dart';
+import '../../core/widgets/window_controls.dart';
+import 'anime_playback_panel.dart';
 import 'player_controls.dart';
 import 'player_gestures.dart';
 
@@ -35,6 +38,7 @@ class VideoPlayerPage extends ConsumerStatefulWidget {
   final String sourceName;
   final Duration initialPosition;
   final PlaybackRecoveryFinder? findAlternative;
+  final AnimePlaybackDetails? details;
   @visibleForTesting
   final Player Function()? playerFactory;
   @visibleForTesting
@@ -52,6 +56,7 @@ class VideoPlayerPage extends ConsumerStatefulWidget {
     this.sourceName = '',
     this.initialPosition = Duration.zero,
     this.findAlternative,
+    this.details,
     this.playerFactory,
     this.videoBuilder,
     this.resolver,
@@ -70,6 +75,9 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
   String? _pendingError;
   int _currentIndex = 0;
   bool _panelOpen = false;
+  bool _detailsExpanded = true;
+  bool _changingFullscreen = false;
+  bool _changedAndroidOrientation = false;
   bool _resolving = false;
   bool _usedInitialUrl = false;
   int _gen = 0;
@@ -125,6 +133,10 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
   bool _playbackOutcomeRecorded = false;
   bool _startupTimingInterrupted = false;
   final _startupClock = Stopwatch();
+  static const _playbackWindow = MethodChannel('libiko/playback_window');
+  static const _controlsFade = Duration(milliseconds: 200);
+  bool get _android => defaultTargetPlatform == TargetPlatform.android;
+  bool get _windows => defaultTargetPlatform == TargetPlatform.windows;
 
   @override
   void initState() {
@@ -171,6 +183,10 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     if (isDesktop) windowManager.removeListener(this);
+    if (_changedAndroidOrientation) {
+      unawaited(_playbackWindow.invokeMethod<void>('setImmersive', false));
+      unawaited(SystemChrome.setPreferredOrientations(const []));
+    }
     _hideTimer?.cancel();
     _seekFeedbackTimer?.cancel();
     _saveHistory();
@@ -270,20 +286,20 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
     }));
   }
 
-  void _saveHistory({bool completed = false}) {
+  Future<void> _saveHistory({bool completed = false}) async {
     if (!_started || _episodes.isEmpty) return;
-    unawaited(_history
-        .record(
-          widget.work,
-          _episodes[_currentIndex],
-          positionMs: _position.inMilliseconds,
-          durationMs: _duration.inMilliseconds,
-          completed: completed || _session.phase == PlaybackPhase.completed,
-        )
-        .then((_) => _sync.schedule())
-        .catchError((Object error) {
+    try {
+      await _history.record(
+        widget.work,
+        _episodes[_currentIndex],
+        positionMs: _position.inMilliseconds,
+        durationMs: _duration.inMilliseconds,
+        completed: completed || _session.phase == PlaybackPhase.completed,
+      );
+      _sync.schedule();
+    } catch (error) {
       debugPrint('[Player] history save failed: $error');
-    }));
+    }
   }
 
   void _trace(String event,
@@ -343,6 +359,7 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
     _cancelPrefetch(reset: true);
     _session.cancel();
     _historyTimer?.cancel();
+    _hideTimer?.cancel();
     _started = false;
     _switchingCandidate = false;
     _resumeTarget = resume ??
@@ -792,7 +809,7 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
   void _scheduleHide() {
     _hideTimer?.cancel();
     if (!_playing) return;
-    _hideTimer = Timer(const Duration(seconds: 3), () {
+    _hideTimer = Timer(Duration(seconds: _android || _windows ? 5 : 3), () {
       if (mounted) setState(() => _controlsVisible = false);
     });
   }
@@ -860,9 +877,8 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
     setState(() {});
   }
 
-  void _onDragSeekUpdate(DragUpdateDetails details) {
+  void _onDragSeekUpdate(DragUpdateDetails details, double width) {
     if (_dragSeekTarget == null || _duration.inMilliseconds <= 0) return;
-    final width = MediaQuery.of(context).size.width;
     if (width <= 0) return;
     _dragSeekPx += details.delta.dx.round();
     final deltaMs = (_dragSeekPx / width) * _duration.inMilliseconds;
@@ -963,186 +979,402 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
   }
 
   Future<void> _toggleFullscreen() async {
-    if (isDesktop) {
-      final next = !await windowManager.isFullScreen();
-      await windowManager.setFullScreen(next);
-      final actual = await windowManager.isFullScreen();
-      if (mounted) setState(() => _fullscreen = actual);
+    if (_changingFullscreen) return;
+    _changingFullscreen = true;
+    try {
+      if (!_android && isDesktop) {
+        final next = !await windowManager.isFullScreen();
+        await windowManager.setFullScreen(next);
+        final actual = await windowManager.isFullScreen();
+        if (mounted) setState(() => _fullscreen = actual);
+        return;
+      }
+      final next = !_fullscreen;
+      _changedAndroidOrientation = _android;
+      await SystemChrome.setPreferredOrientations(next
+          ? const [
+              DeviceOrientation.landscapeLeft,
+              DeviceOrientation.landscapeRight
+            ]
+          : const [DeviceOrientation.portraitUp]);
+      if (!mounted) return;
+      if (_android) {
+        await _playbackWindow.invokeMethod<void>('setImmersive', next);
+      } else {
+        await SystemChrome.setEnabledSystemUIMode(
+            next ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge);
+      }
+      if (mounted) setState(() => _fullscreen = next);
+    } finally {
+      _changingFullscreen = false;
+      if (mounted) _showControls();
+    }
+  }
+
+  void _selectPanelEpisode(
+      List<VideoEpisode> episodes, int index, String sourceName) {
+    if (index < 0 || index >= episodes.length) return;
+    final current = _episodes.isEmpty ? null : _episodes[_currentIndex];
+    final target = episodes[index];
+    if (current != null &&
+        current.playUrl == target.playUrl &&
+        current.sourceId == target.sourceId &&
+        current.lineId == target.lineId &&
+        current.id == target.id &&
+        _error == null) {
       return;
     }
-    if (_fullscreen) {
-      await SystemChrome.setPreferredOrientations(
-          const [DeviceOrientation.portraitUp]);
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    } else {
-      await SystemChrome.setPreferredOrientations(const [
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ]);
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    }
-    if (mounted) setState(() => _fullscreen = !_fullscreen);
+    final sameEpisode = current != null &&
+        current.episodeKey != null &&
+        current.episodeKey == target.episodeKey &&
+        (current.sourceId != target.sourceId ||
+            current.lineId != target.lineId);
+    final resume = sameEpisode ? _position : Duration.zero;
+    _saveHistory();
+    _started = false;
+    _episodes = episodes;
+    _sourceName = sourceName;
+    unawaited(_playIndex(index, resume: resume));
   }
 
   @override
   Widget build(BuildContext context) {
+    final details = widget.details;
+    final desktopDetails = details != null && _windows;
+    final portraitDetails = details != null &&
+        _android &&
+        !_fullscreen &&
+        MediaQuery.orientationOf(context) == Orientation.portrait;
+    final inlineVideo = portraitDetails || (desktopDetails && !_fullscreen);
+    final systemPadding = MediaQuery.paddingOf(context);
+    final background = Theme.of(context).scaffoldBackgroundColor;
     return PopScope(
       canPop: !_fullscreen && !_panelOpen,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _handleBack();
       },
       child: Scaffold(
-        backgroundColor: Colors.black,
-        body: Stack(
-          children: [
-            Positioned.fill(child: _gestureArea()),
-            if (_seekFeedback != null) _seekFeedbackOverlay(),
-            if (_dragSeekTarget != null) _dragSeekOverlay(),
-            if (_rate != 1.0) _speedBadge(),
-            if ((_resolving || _buffering) && _error == null)
+        backgroundColor: inlineVideo ? background : Colors.black,
+        body: LayoutBuilder(builder: (context, constraints) {
+          final panelWidth = (constraints.maxWidth * 0.29).clamp(260.0, 376.0);
+          final sidebarOffset =
+              desktopDetails && !_fullscreen && _detailsExpanded
+                  ? panelWidth
+                  : 0.0;
+          final transition = desktopDetails && !_fullscreen
+              ? const Duration(milliseconds: 260)
+              : Duration.zero;
+          final videoTop = portraitDetails ? systemPadding.top : 0.0;
+          final videoHeight = (constraints.maxWidth * 9 / 16)
+              .clamp(0.0, (constraints.maxHeight - videoTop) * 0.62);
+          final panelTop = videoTop + videoHeight;
+          final layout = Stack(
+            children: [
+              AnimatedPositioned(
+                duration: transition,
+                curve: Curves.easeInOutCubic,
+                left: 0,
+                right: sidebarOffset,
+                top: videoTop,
+                bottom: portraitDetails ? constraints.maxHeight - panelTop : 0,
+                child: MediaQuery.removePadding(
+                  context: context,
+                  removeTop: portraitDetails,
+                  removeBottom: portraitDetails,
+                  child: _playbackSurface(
+                    compact: portraitDetails,
+                    openDetails: desktopDetails && !_fullscreen
+                        ? () => setState(() => _detailsExpanded = true)
+                        : null,
+                  ),
+                ),
+              ),
+              if (desktopDetails || portraitDetails)
+                AnimatedPositioned(
+                  duration: transition,
+                  curve: Curves.easeInOutCubic,
+                  top: portraitDetails ? panelTop : 0,
+                  bottom: 0,
+                  right: portraitDetails ? 0 : sidebarOffset - panelWidth,
+                  width: portraitDetails ? constraints.maxWidth : panelWidth,
+                  child: ExcludeFocus(
+                    excluding: !portraitDetails && sidebarOffset == 0,
+                    child: ExcludeSemantics(
+                      excluding: !portraitDetails && sidebarOffset == 0,
+                      child: SafeArea(
+                        top: false,
+                        child: Column(
+                          children: [
+                            if (desktopDetails) _sidebarWindowControls(),
+                            Expanded(
+                              child: AnimePlaybackPanel(
+                                work: widget.work,
+                                details: details,
+                                episodes: _episodes,
+                                currentIndex: _currentIndex,
+                                sourceName: _sourceName,
+                                onSelectEpisode: _selectPanelEpisode,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (desktopDetails && !_fullscreen)
+                AnimatedPositioned(
+                  duration: transition,
+                  curve: Curves.easeInOutCubic,
+                  right: sidebarOffset,
+                  top: constraints.maxHeight / 2 - 19,
+                  child: IgnorePointer(
+                    ignoring: !_controlsVisible,
+                    child: ExcludeFocus(
+                      excluding: !_controlsVisible,
+                      child: AnimatedOpacity(
+                        opacity: _controlsVisible ? 1 : 0,
+                        duration: _controlsFade,
+                        child: Material(
+                          elevation: 2,
+                          color: background,
+                          borderRadius: const BorderRadius.horizontal(
+                              left: Radius.circular(8)),
+                          child: SizedBox(
+                            width: 26,
+                            height: 38,
+                            child: IconButton(
+                              key: const ValueKey('player-detail-toggle'),
+                              tooltip: _detailsExpanded ? '收起播放详情' : '展开播放详情',
+                              iconSize: 18,
+                              padding: EdgeInsets.zero,
+                              icon: Icon(_detailsExpanded
+                                  ? Icons.chevron_right_rounded
+                                  : Icons.chevron_left_rounded),
+                              onPressed: () {
+                                setState(
+                                    () => _detailsExpanded = !_detailsExpanded);
+                                _showControls();
+                              },
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          );
+          return desktopDetails
+              ? MouseRegion(onHover: (_) => _showControls(), child: layout)
+              : layout;
+        }),
+      ),
+    );
+  }
+
+  Widget _sidebarWindowControls() => Material(
+        color: Theme.of(context).scaffoldBackgroundColor,
+        child: SizedBox(
+          height: 40,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              WindowButton(
+                icon: Icons.remove_rounded,
+                tooltip: '最小化',
+                onTap: () => windowManager.minimize(),
+              ),
+              WindowButton(
+                icon: Icons.fullscreen_rounded,
+                tooltip: '全屏播放',
+                onTap: _toggleFullscreen,
+              ),
+              WindowButton(
+                icon: Icons.close_rounded,
+                tooltip: '关闭',
+                danger: true,
+                onTap: () async {
+                  await _saveHistory();
+                  await windowManager.close();
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+
+  Widget _playbackSurface({
+    required bool compact,
+    VoidCallback? openDetails,
+  }) =>
+      ColoredBox(
+        color: Colors.black,
+        child: ClipRect(
+          child: Stack(
+            children: [
               Positioned.fill(
-                child: IgnorePointer(
+                child: _gestureArea(compact: compact, openDetails: openDetails),
+              ),
+              if (_seekFeedback != null) _seekFeedbackOverlay(),
+              if (_dragSeekTarget != null) _dragSeekOverlay(),
+              if (_rate != 1.0) _speedBadge(),
+              if ((_resolving || _buffering) && _error == null)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const SizedBox(
+                            width: 28,
+                            height: 28,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2.5, color: Colors.white),
+                          ),
+                          if (_bufferingHint != null) ...[
+                            const SizedBox(height: 12),
+                            Text(_bufferingHint!,
+                                style: const TextStyle(
+                                    color: Colors.white70, fontSize: 12)),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              if (_error != null)
+                Positioned(
+                  top: compact ? 42 : 64,
+                  left: 0,
+                  right: 0,
                   child: Center(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const SizedBox(
-                          width: 28,
-                          height: 28,
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2.5, color: Colors.white),
+                        Text(
+                          _sourceName.isEmpty
+                              ? '播放失败：$_displayError'
+                              : '来源 $_sourceName · 播放失败：$_displayError',
+                          style: const TextStyle(color: Colors.white70),
                         ),
-                        if (_bufferingHint != null) ...[
-                          const SizedBox(height: 12),
-                          Text(_bufferingHint!,
-                              style: const TextStyle(
-                                  color: Colors.white70, fontSize: 12)),
-                        ],
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          children: [
+                            TextButton(
+                              onPressed: () {
+                                if (_resolving) return;
+                                _pendingError = null;
+                                setState(() => _error = null);
+                                _resolver.invalidate(
+                                    _episodes[_currentIndex].playUrl);
+                                _playIndex(_currentIndex, resume: _position);
+                              },
+                              child: const Text('重试'),
+                            ),
+                            TextButton(
+                                onPressed: _showDiagnostics,
+                                child: const Text('诊断信息')),
+                          ],
+                        ),
                       ],
                     ),
                   ),
                 ),
-              ),
-            if (_error != null)
-              Positioned(
-                top: 64,
-                left: 0,
-                right: 0,
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        _sourceName.isEmpty
-                            ? '播放失败：$_displayError'
-                            : '来源 $_sourceName · 播放失败：$_displayError',
-                        style: const TextStyle(color: Colors.white70),
-                      ),
-                      TextButton(
-                        onPressed: () {
-                          if (_resolving) return;
-                          _pendingError = null;
-                          setState(() => _error = null);
-                          _resolver
-                              .invalidate(_episodes[_currentIndex].playUrl);
-                          _playIndex(_currentIndex, resume: _position);
-                        },
-                        child: const Text('重试'),
-                      ),
-                      TextButton(
-                          onPressed: _showDiagnostics,
-                          child: const Text('诊断信息')),
-                    ],
-                  ),
-                ),
-              ),
-            if (_panelOpen) _episodePanel(),
-          ],
+              if (_panelOpen) _episodePanel(),
+            ],
+          ),
         ),
-      ),
-    );
-  }
+      );
 
   String get _displayError => RegExp(r'[\u4e00-\u9fff]').hasMatch(_error ?? '')
       ? _error!
       : playbackErrorLabel(_error ?? '');
 
-  Widget _gestureArea() {
-    return Listener(
-      onPointerUp: (_) => _endBoost(),
-      onPointerCancel: (_) => _endBoost(),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: _toggleControls,
-        onDoubleTapDown: (details) => _doubleTapX = details.localPosition.dx,
-        onDoubleTap: () {
-          final width = MediaQuery.of(context).size.width;
-          _handleDoubleTap(tapZoneFor(_doubleTapX, width));
-        },
-        onLongPressStart: (_) => _startBoost(),
-        onLongPressEnd: (_) => _endBoost(),
-        onLongPressCancel: () => _endBoost(),
-        child: Stack(
-          children: [
-            Positioned.fill(
+  Widget _gestureArea({required bool compact, VoidCallback? openDetails}) {
+    return LayoutBuilder(
+        builder: (context, constraints) => Listener(
+              onPointerUp: (_) => _endBoost(),
+              onPointerCancel: (_) => _endBoost(),
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onHorizontalDragStart: _onDragSeekStart,
-                onHorizontalDragUpdate: _onDragSeekUpdate,
-                onHorizontalDragEnd: _onDragSeekEnd,
-                onHorizontalDragCancel: _onDragSeekCancel,
-                child: _video(),
-              ),
-            ),
-            Positioned.fill(
-              child: IgnorePointer(
-                ignoring: !_controlsVisible,
-                child: AnimatedOpacity(
-                  opacity: _controlsVisible ? 1 : 0,
-                  duration: const Duration(milliseconds: 200),
-                  child: PlayerControlsOverlay(
-                    title:
-                        '${widget.work.title} · ${_episodes.isEmpty ? '' : _episodes[_currentIndex].title}',
-                    position: _position,
-                    duration: _duration,
-                    playing: _playing,
-                    buffering: _buffering || _resolving,
-                    fullscreen: _fullscreen,
-                    onBack: _handleBack,
-                    onTogglePlay: _togglePlay,
-                    onSeek: (target) {
-                      _lineEvidence.interrupt();
-                      _session.seek(target);
-                      _player.seek(target);
-                      setState(() => _position = target);
-                      _showControls();
-                    },
-                    onToggleFullscreen: _toggleFullscreen,
-                    onToggleEpisodes: () {
-                      final opening = !_panelOpen;
-                      setState(() => _panelOpen = opening);
-                      _showControls();
-                    },
-                    onNextEpisode: _nextEpisode,
-                    hasNext: nextEpisodeIndex(_episodes, _currentIndex) != null,
-                    autoNext: _autoNext,
-                    onAutoNextChanged: (value) {
-                      setState(() => _autoNext = value);
-                      unawaited(AppDatabase()
-                          .setBool('anime_player_auto_next', value));
-                    },
-                    volume: _volume,
-                    muted: _muted,
-                    onVolumeChanged: _setVolume,
-                    onToggleMute: _toggleMute,
-                  ),
+                onTap: _toggleControls,
+                onDoubleTapDown: (details) =>
+                    _doubleTapX = details.localPosition.dx,
+                onDoubleTap: () {
+                  _handleDoubleTap(
+                      tapZoneFor(_doubleTapX, constraints.maxWidth));
+                },
+                onLongPressStart: (_) => _startBoost(),
+                onLongPressEnd: (_) => _endBoost(),
+                onLongPressCancel: () => _endBoost(),
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onHorizontalDragStart: _onDragSeekStart,
+                        onHorizontalDragUpdate: (details) =>
+                            _onDragSeekUpdate(details, constraints.maxWidth),
+                        onHorizontalDragEnd: _onDragSeekEnd,
+                        onHorizontalDragCancel: _onDragSeekCancel,
+                        child: _video(),
+                      ),
+                    ),
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        ignoring: !_controlsVisible,
+                        child: AnimatedOpacity(
+                          opacity: _controlsVisible ? 1 : 0,
+                          duration: _controlsFade,
+                          child: PlayerControlsOverlay(
+                            title:
+                                '${widget.work.title} · ${_episodes.isEmpty ? '' : _episodes[_currentIndex].title}',
+                            position: _position,
+                            duration: _duration,
+                            playing: _playing,
+                            buffering: _buffering || _resolving,
+                            fullscreen: _fullscreen,
+                            compact: compact,
+                            onBack: _handleBack,
+                            onTogglePlay: _togglePlay,
+                            onSeek: (target) {
+                              _lineEvidence.interrupt();
+                              _session.seek(target);
+                              _player.seek(target);
+                              setState(() => _position = target);
+                              _showControls();
+                            },
+                            onToggleFullscreen: _toggleFullscreen,
+                            onToggleEpisodes: openDetails ??
+                                () {
+                                  final opening = !_panelOpen;
+                                  setState(() => _panelOpen = opening);
+                                  _showControls();
+                                },
+                            onNextEpisode: _nextEpisode,
+                            hasNext:
+                                nextEpisodeIndex(_episodes, _currentIndex) !=
+                                    null,
+                            autoNext: _autoNext,
+                            onAutoNextChanged: (value) {
+                              setState(() => _autoNext = value);
+                              unawaited(AppDatabase()
+                                  .setBool('anime_player_auto_next', value));
+                            },
+                            volume: _volume,
+                            muted: _muted,
+                            onVolumeChanged: _setVolume,
+                            onToggleMute: _toggleMute,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ),
-          ],
-        ),
-      ),
-    );
+            ));
   }
 
   Widget _video() =>

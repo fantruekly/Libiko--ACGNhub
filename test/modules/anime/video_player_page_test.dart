@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart';
@@ -14,6 +16,7 @@ import 'package:libiko/core/video/browser_pool.dart';
 import 'package:libiko/core/video/cancellation.dart';
 import 'package:libiko/core/video/stream_resolver.dart';
 import 'package:libiko/core/video/video_source.dart';
+import 'package:libiko/modules/anime/anime_playback_panel.dart';
 import 'package:libiko/modules/anime/video_player_page.dart';
 
 class _Player extends PlatformPlayer {
@@ -128,6 +131,7 @@ Future<ProviderContainer> _mount(
   Player Function()? factory,
   PlaybackRecoveryFinder? findAlternative,
   StreamResolver? resolver,
+  AnimePlaybackDetails? details,
 }) async {
   final container = ProviderContainer();
   await tester.pumpWidget(UncontrolledProviderScope(
@@ -141,8 +145,10 @@ Future<ProviderContainer> _mount(
         initialPosition: resume,
         findAlternative: findAlternative,
         resolver: resolver,
+        details: details,
         playerFactory: factory ?? () => Player(platformPlayer: player),
-        videoBuilder: (_) => const ColoredBox(color: Colors.black),
+        videoBuilder: (_) => const ColoredBox(
+            key: ValueKey('test-video-surface'), color: Colors.black),
       ))));
   await tester.pump();
   await tester.pump();
@@ -183,6 +189,168 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     await AppDatabase.init();
+  });
+
+  testWidgets('Windows details resize the same video and keep playback open',
+      variant: const TargetPlatformVariant({TargetPlatform.windows}),
+      (tester) async {
+    final player = _Player();
+    final container = await _mount(tester, player,
+        details: AnimePlaybackDetails(sources: () => const []));
+    final video = find.byKey(const ValueKey('test-video-surface'));
+    final element = tester.element(video);
+    final expandedWidth = tester.getSize(video).width;
+    expect(
+        tester.getTopLeft(find.byType(AnimePlaybackPanel)).dx, expandedWidth);
+    await tester.tap(find.byTooltip('收起播放详情'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(tester.getSize(video).width, greaterThan(expandedWidth));
+    expect(tester.getSize(video).width, lessThan(800));
+    await tester.pump(const Duration(milliseconds: 180));
+    expect(tester.getSize(video).width, 800);
+    await tester.tap(find.byTooltip('展开播放详情'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.getSize(video).width, expandedWidth);
+    expect(tester.element(video), same(element));
+    expect(player.opened, hasLength(1));
+    await _unmount(tester, container);
+  });
+
+  testWidgets('Windows side toggle follows the playback controls',
+      variant: const TargetPlatformVariant({TargetPlatform.windows}),
+      (tester) async {
+    final player = _Player();
+    final container = await _mount(tester, player,
+        details: AnimePlaybackDetails(sources: () => const []));
+    final toggle = find.byKey(const ValueKey('player-detail-toggle'));
+    final play = find.byKey(const ValueKey('player-play'));
+    expect(tester.getSize(toggle), const Size(26, 38));
+
+    player.emitPlaying(true);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 4));
+    expect(toggle.hitTestable(), findsOneWidget);
+    expect(play.hitTestable(), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    expect(toggle.hitTestable(), findsNothing);
+    expect(play.hitTestable(), findsNothing);
+    expect(find.byTooltip('最小化').hitTestable(), findsOneWidget);
+
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(100, 150));
+    await mouse.moveTo(const Offset(101, 150));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(toggle.hitTestable(), findsOneWidget);
+    expect(play.hitTestable(), findsOneWidget);
+    await mouse.removePointer();
+    await _unmount(tester, container);
+  });
+
+  testWidgets('Windows sidebar window actions use the native window',
+      variant: const TargetPlatformVariant({TargetPlatform.windows}),
+      (tester) async {
+    const window = MethodChannel('window_manager');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final calls = <String>[];
+    var fullscreen = false;
+    messenger.setMockMethodCallHandler(window, (call) async {
+      calls.add(call.method);
+      switch (call.method) {
+        case 'isFullScreen':
+          return fullscreen;
+        case 'setFullScreen':
+          fullscreen = call.arguments['isFullScreen'] as bool;
+        case 'getBounds':
+          return {'x': 0.0, 'y': 0.0, 'width': 800.0, 'height': 600.0};
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(window, null));
+    final container = await _mount(tester, _Player(),
+        details: AnimePlaybackDetails(sources: () => const []));
+
+    await tester.tap(find.byTooltip('最小化'));
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.tap(find.byTooltip('全屏播放'));
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(calls, containsAllInOrder(['minimize', 'close', 'setFullScreen']));
+    expect(fullscreen, isTrue);
+    expect(find.byTooltip('最小化').hitTestable(), findsNothing);
+    await tester.tap(find.byTooltip('退出全屏'));
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(fullscreen, isFalse);
+    await tester.pump(const Duration(milliseconds: 260));
+    expect(find.byTooltip('最小化').hitTestable(), findsOneWidget);
+    await _unmount(tester, container);
+  });
+
+  testWidgets('Android places details below video and controls immersive mode',
+      variant: const TargetPlatformVariant({TargetPlatform.android}),
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 800);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const window = MethodChannel('libiko/playback_window');
+    final immersive = <Object?>[];
+    final orientations = <Object?>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(window, (call) async {
+      if (call.method == 'setImmersive') immersive.add(call.arguments);
+      return null;
+    });
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'SystemChrome.setPreferredOrientations') {
+        orientations.add(call.arguments);
+      }
+      return null;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(window, null);
+      messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+    });
+    final player = _Player();
+    final container = await _mount(tester, player,
+        details: AnimePlaybackDetails(sources: () => const []));
+    final video = find.byKey(const ValueKey('test-video-surface'));
+    final panel = find.byType(AnimePlaybackPanel);
+    expect(tester.getSize(video), const Size(360, 202.5));
+    expect(tester.getTopLeft(panel).dy, tester.getBottomLeft(video).dy);
+    final element = tester.element(video);
+    final fullscreen = find.byKey(const ValueKey('player-fullscreen'));
+    expect(fullscreen.hitTestable(), findsOneWidget);
+    await tester.tap(fullscreen);
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(orientations, [
+      ['DeviceOrientation.landscapeLeft', 'DeviceOrientation.landscapeRight'],
+    ]);
+    await tester.pump();
+    tester.view.physicalSize = const Size(800, 360);
+    await tester.pump();
+    expect(immersive, [true]);
+    expect(panel, findsNothing);
+    expect(tester.getSize(video), const Size(800, 360));
+    expect(tester.element(video), same(element));
+    player.emitPlaying(true);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 4));
+    expect(find.byTooltip('退出全屏').hitTestable(), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byTooltip('退出全屏').hitTestable(), findsNothing);
+    expect(immersive, [true]);
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    tester.view.physicalSize = const Size(360, 800);
+    await tester.pump();
+    expect(immersive, [true, false]);
+    expect(orientations.last, ['DeviceOrientation.portraitUp']);
+    expect(panel, findsOneWidget);
+    expect(player.opened, hasLength(1));
+    await _unmount(tester, container);
+    expect(orientations.last, isEmpty);
   });
 
   const replacement = [
